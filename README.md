@@ -12,7 +12,9 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 
 ## Scheduled scan
 
-The linked private Site is the destination. Obtain its current origin and service authorization through Sites `get_site` for the linked project. Send an empty `POST /api/scan` to that origin with the `OAI-Sites-Authorization` bearer header. Use the same header to read `GET /api/dashboard` and confirm that the scan is recorded. Keep access tokens in memory and exclude them from output.
+GitHub Actions runs the workflow in `.github/workflows/scout.yml` at minutes 07, 22, 37 and 52 of each UTC hour. It also supports manual dispatch from the repository’s Actions tab. Each invocation calls the private Site, reads back the persisted scan, and reports aggregate counts. GitHub may delay scheduled starts under load.
+
+The repository Actions secret `THREESIXTY_SITE_TOKEN` holds the Site-scoped service token. If the Site token is rotated, update this secret. The workflow has no repository write permissions, and sends the token only to the configured HTTPS Site origin.
 
 An overlapping invocation coalesces with the existing run. Check the latest scan on a timeout before retrying. Each source observes its own refresh interval and HTTP retry window. Unavailable sources appear in the history, while successful sources commit independently. An open dashboard also checks for a due scan every 30 seconds.
 

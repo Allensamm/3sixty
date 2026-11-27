@@ -1,0 +1,61 @@
+name: Scan website opportunities
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: 3sixty-scout
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Refresh the private feed and verify the scan
+        env:
+          SITE_TOKEN: ${{ secrets.THREESIXTY_SITE_TOKEN }}
+        shell: node {0}
+        run: |
+          const { setTimeout: sleep } = require("node:timers/promises");
+          const origin = "https://scout-3sixty.shinyfirefly.chatgpt.site";
+
+          async function request(path, method = "GET") {
+            const response = await fetch(origin + path, {
+              method,
+              redirect: "error",
+              headers: { "OAI-Sites-Authorization": "Bearer " + process.env.SITE_TOKEN },
+              signal: AbortSignal.timeout(180_000),
+            });
+            if (!response.ok) throw new Error(method + " " + path + " returned " + response.status);
+            return response.json();
+          }
+
+          async function run() {
+            if (!process.env.SITE_TOKEN) throw new Error("The repository site secret is missing.");
+            const result = await request("/api/scan", "POST");
+            for (let attempt = 0; attempt < 25; attempt++) {
+              const state = await request("/api/dashboard");
+              const scan = result.id ? state.history.find(item => item.id === result.id) : state.last;
+              if (!scan) throw new Error("Could not find the recorded scan.");
+              if (scan.finished) {
+                if (!["complete", "partial", "up to date"].includes(scan.status)) {
+                  throw new Error("Recorded scan status: " + scan.status);
+                }
+                console.log("Verified scan", scan.id, "·", scan.status, "·", scan.inspected,
+                  "inspected ·", scan.added, "added ·", state.total, "in feed.");
+                for (const source of scan.reports.filter(item => item.status === "error")) {
+                  console.log("Unavailable directory:", source.id);
+                }
+                return;
+              }
+              await sleep(4_000);
+            }
+            throw new Error("The scan did not finish within the verification window.");
+          }
+
+          run().catch(error => { console.error(error.message); process.exitCode = 1; });
