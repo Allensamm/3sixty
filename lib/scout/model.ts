@@ -43,7 +43,7 @@ const rules: [string, RegExp][] = [
   ["Framer", /\bframer\b/i],
   [
     "AI websites",
-    /\bAI[- ](?:powered |generated |assisted )?(?:web|site|landing page)|(?:web(?:site)?|landing page) (?:build\w* |design\w* )?(?:with|using) AI\b|\blovable\.dev\b/i,
+    /\bAI[- ](?:powered |generated |assisted )?(?:web|site|landing page)|(?:web(?:site)?|landing page) (?:build\w* |design\w* )?(?:with|using) AI\b|\b(?:lovable(?:\.dev)?|bolt\.new|v0\.(?:dev|app)|framer ai|wix (?:ai|adi)|squarespace blueprint|replit agent)\b|\b(?:web(?:site| app)?|landing page|site builder)\b.{0,38}\b(?:AI[- ](?:powered|generated|built|assisted)|generative AI|vibe[- ]cod\w*)\b|\b(?:generate|build|design)\w*.{0,12}(?:websites?|landing pages?).{0,16}(?:with|using) (?:an? )?AI\b/i,
   ],
   ["Redesign", /\bre[- ]?design\w*|website relaunch|webseite.{0,14}relaunch/i],
   [

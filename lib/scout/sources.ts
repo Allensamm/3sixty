@@ -24,7 +24,7 @@ async function read(url: URL | string): Promise<any> {
   const response = await fetch(String(url), {
     headers: {
       Accept: "application/json",
-      "User-Agent": "Signaldesk/1.0 (private job scouting dashboard)",
+      "User-Agent": "3sixty/1.0 (private job scouting dashboard)",
     },
     signal: AbortSignal.timeout(18000),
   });

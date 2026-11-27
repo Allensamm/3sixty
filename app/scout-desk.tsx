@@ -268,7 +268,7 @@ export default function ScoutDesk() {
       try {
         const snapshot = await refresh();
         if (!live) return;
-        if (!snapshot.last || (snapshot.next && snapshot.next <= Date.now()))
+        if (snapshot.last && snapshot.next && snapshot.next <= Date.now())
           void scan();
       } catch {
         if (live) setError("The scanner is unavailable. Retry to reconnect.");
@@ -440,7 +440,7 @@ export default function ScoutDesk() {
       <aside className={"sidebar " + (mobile ? "expanded" : "")}>
         <a href="#overview" className="brand" onClick={() => go("overview")}>
           <img src="/favicon.svg" alt="" />
-          <b>Signaldesk</b>
+          <b>3sixty</b>
         </a>
         <div className="nav-title">WORKSPACE</div>
         <nav>

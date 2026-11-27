@@ -1,6 +1,6 @@
-# Signaldesk
+# 3sixty
 
-Signaldesk is a private dashboard for website and design opportunities. The scanner reads published JSON APIs, matches titles, skills and descriptions, and groups matching employer, title and location records. Each listing links to the source and shows the terms that triggered the match.
+3sixty is a private dashboard for website and design opportunities. The scanner reads published JSON APIs, matches titles, skills and descriptions, and groups matching employer, title and location records. Each listing links to the source and shows the terms that triggered the match.
 
 ## Runtime
 

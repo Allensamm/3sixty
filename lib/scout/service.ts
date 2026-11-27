@@ -57,9 +57,9 @@ export async function runScan(db: D1Database) {
     id = crypto.randomUUID();
   await db
     .prepare(
-      "UPDATE scans SET status='interrupted', finished=? WHERE finished IS NULL AND started<?",
+      "UPDATE scans SET status='interrupted', finished=? WHERE finished IS NULL AND (started<? OR (started<? AND NOT EXISTS (SELECT 1 FROM source_state WHERE checked>=scans.started)))",
     )
-    .bind(now, now - 10 * mins)
+    .bind(now, now - 10 * mins, now - 3 * mins)
     .run();
   const lock = await db
     .prepare(
