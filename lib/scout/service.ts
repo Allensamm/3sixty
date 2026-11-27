@@ -201,6 +201,13 @@ export async function runScan(db: D1Database) {
     throw e;
   }
 }
+function nextScheduledScan(after: number) {
+  // The GitHub workflow runs at minutes 07, 22, 37 and 52 of each UTC hour.
+  const interval = 15 * mins;
+  const offset = 7 * mins;
+  return (Math.floor((after - offset) / interval) + 1) * interval + offset;
+}
+
 export async function dashboard(db: D1Database): Promise<Dashboard> {
   const now = Date.now();
   const [states, runs, counts] = await Promise.all([
@@ -241,7 +248,7 @@ export async function dashboard(db: D1Database): Promise<Dashboard> {
     last,
     directories,
     history,
-    next: last ? last.started + 15 * mins : 0,
+    next: nextScheduledScan(last?.started ?? now),
   };
 }
 export async function listJobs(db: D1Database, q: URLSearchParams) {
