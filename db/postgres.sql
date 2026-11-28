@@ -21,3 +21,9 @@ CREATE TABLE IF NOT EXISTS source_state (
 );
 
 ALTER TABLE listings ADD COLUMN IF NOT EXISTS contact text;
+
+CREATE TABLE IF NOT EXISTS job_history (
+  fingerprint text PRIMARY KEY, listing_id text NOT NULL UNIQUE, source text NOT NULL,
+  title text NOT NULL, url text NOT NULL, opened bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS job_history_opened ON job_history(opened DESC, fingerprint);

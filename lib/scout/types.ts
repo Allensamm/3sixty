@@ -37,3 +37,13 @@ export type Dashboard = {
   history: Run[];
   next: number;
 };
+
+export type JobVisit = {
+  fingerprint: string;
+  listing_id: string;
+  source: string;
+  title: string;
+  url: string;
+  opened: number;
+  job: import("./model").Job | null;
+};

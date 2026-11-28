@@ -1,7 +1,7 @@
 import type { Database } from "@/db/postgres";
 import { adapters, ApiError } from "./sources";
 import { match, type Job } from "./model";
-import type { Report, Run, Dashboard } from "./types";
+import type { Report, Run, Dashboard, JobVisit } from "./types";
 
 const minute = 60_000,
   day = 86_400_000;
@@ -15,6 +15,9 @@ type State = {
 };
 const fresh =
   "(l.expires=0 OR l.expires>$1) AND l.updated>$2 AND (l.source!='freelancer' OR l.updated>$3)";
+// Suppress both a duplicate from another directory and an edited listing with the same source ID.
+const unopened =
+  "NOT EXISTS (SELECT 1 FROM job_history h WHERE h.fingerprint=l.fingerprint OR h.listing_id=l.id)";
 const freshArgs = (now: number) => [now, now - 7 * day, now - day];
 const fields = [
   "id",
@@ -175,8 +178,10 @@ export async function dashboard(db: Database): Promise<Dashboard> {
     db`SELECT * FROM source_state`,
     db`SELECT * FROM scans ORDER BY started DESC LIMIT 30`,
     db.query(
-      "SELECT COUNT(DISTINCT l.fingerprint) AS total, COUNT(DISTINCT l.fingerprint) FILTER(WHERE score>=80) AS strong, COUNT(DISTINCT s.fingerprint) AS saved FROM listings l LEFT JOIN saved s ON s.fingerprint=l.fingerprint WHERE " +
-        fresh,
+      `SELECT COUNT(DISTINCT l.fingerprint) FILTER (WHERE ${unopened}) AS total,
+        COUNT(DISTINCT l.fingerprint) FILTER (WHERE score>=80 AND ${unopened}) AS strong,
+        COUNT(DISTINCT s.fingerprint) AS saved
+        FROM listings l LEFT JOIN saved s ON s.fingerprint=l.fingerprint WHERE ${fresh}`,
       freshArgs(now),
     ),
   ]);
@@ -233,7 +238,7 @@ export async function listJobs(db: Database, q: URLSearchParams) {
         : "strpos('|'||" + column + "||'|','|'||" + bind + "||'|')>0",
     );
   }
-  if (q.get("saved") === "1") clauses.push("s.fingerprint IS NOT NULL");
+  clauses.push(q.get("saved") === "1" ? "s.fingerprint IS NOT NULL" : unopened);
   const base =
     " FROM listings l LEFT JOIN saved s ON s.fingerprint=l.fingerprint WHERE " +
     clauses.join(" AND ");
@@ -269,4 +274,40 @@ export async function bookmark(db: Database, id: string, save: boolean) {
     await db`INSERT INTO saved(fingerprint,added) VALUES(${rows[0].fingerprint},${Date.now()}) ON CONFLICT DO NOTHING`;
   else await db`DELETE FROM saved WHERE fingerprint=${rows[0].fingerprint}`;
   return true;
+}
+
+export async function recordJobOpen(db: Database, id: string) {
+  const result = await db`WITH target AS (
+    SELECT fingerprint,id,source,title,url FROM listings WHERE id=${id}
+  ), recorded AS (
+    INSERT INTO job_history(fingerprint,listing_id,source,title,url,opened)
+    SELECT fingerprint,id,source,title,url,(extract(epoch FROM clock_timestamp())*1000)::bigint FROM target
+    ON CONFLICT DO NOTHING RETURNING fingerprint
+  )
+  SELECT EXISTS(SELECT 1 FROM target) OR EXISTS(SELECT 1 FROM job_history WHERE listing_id=${id}) AS found,
+         EXISTS(SELECT 1 FROM recorded) AS moved`;
+  return result[0] as { found: boolean; moved: boolean };
+}
+
+export async function listJobHistory(db: Database, query: URLSearchParams) {
+  const page = Math.max(
+    0,
+    Math.min(1_000_000, Math.floor(Number(query.get("page")) || 0)),
+  );
+  const [visits, count] = await db.transaction([
+    db.query(
+      `WITH visits AS (
+      SELECT * FROM job_history ORDER BY opened DESC, fingerprint LIMIT 18 OFFSET $4
+    ) SELECT h.*, current.job FROM visits h
+      LEFT JOIN LATERAL (
+        SELECT to_jsonb(l) || jsonb_build_object('saved', (s.fingerprint IS NOT NULL)::int) AS job
+        FROM listings l LEFT JOIN saved s ON s.fingerprint=l.fingerprint
+        WHERE (l.id=h.listing_id OR l.fingerprint=h.fingerprint) AND ${fresh}
+        ORDER BY (l.id=h.listing_id) DESC, l.posted DESC,l.id LIMIT 1
+      ) AS current ON true ORDER BY h.opened DESC,h.fingerprint`,
+      [...freshArgs(Date.now()), page * 18],
+    ),
+    db`SELECT COUNT(*) AS n FROM job_history`,
+  ]);
+  return { visits: visits as JobVisit[], total: count[0].n, page };
 }

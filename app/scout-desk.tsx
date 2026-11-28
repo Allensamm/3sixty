@@ -35,13 +35,20 @@ import {
   Code2,
 } from "lucide-react";
 import type { Job } from "@/lib/scout/model";
-import type { Dashboard, Run } from "@/lib/scout/types";
+import type { Dashboard, Run, JobVisit } from "@/lib/scout/types";
 
-type View = "overview" | "opportunities" | "saved" | "sources" | "history";
+type View =
+  | "overview"
+  | "opportunities"
+  | "saved"
+  | "job-history"
+  | "sources"
+  | "history";
 const nav = [
   { id: "overview", text: "Overview", icon: LayoutDashboard },
   { id: "opportunities", text: "Opportunity feed", icon: Radio },
   { id: "saved", text: "Saved opportunities", icon: Bookmark },
+  { id: "job-history", text: "Job history", icon: History },
   { id: "sources", text: "Source directory", icon: Database },
   { id: "history", text: "Scan history", icon: History },
 ] as const;
@@ -249,6 +256,146 @@ function ResponseLinks({
   );
 }
 
+function JobHistory({
+  revision,
+  lookup,
+  onSelect,
+  now,
+}: {
+  revision: number;
+  lookup: (id: string) => string;
+  onSelect: (job: Job) => void;
+  now: number;
+}) {
+  const [page, setPage] = useState(0),
+    [retry, setRetry] = useState(0);
+  const [result, setResult] = useState<{
+    visits: JobVisit[];
+    total: number;
+  } | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    setError(false);
+    api<{ visits: JobVisit[]; total: number }>(
+      "/api/job-history?page=" + page,
+      { signal: controller.signal },
+    )
+      .then((data) => {
+        if (!controller.signal.aborted) setResult(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError(true);
+      });
+    return () => controller.abort();
+  }, [page, revision, retry]);
+  return (
+    <section className="feed">
+      <div className="section-head">
+        <div className="section-title">
+          <History />
+          <h2>Opened jobs</h2>
+          <span className="count">{fmt(result?.total)}</span>
+        </div>
+      </div>
+      {error ? (
+        <div className="empty">
+          Couldn’t load job history.
+          <button className="control" onClick={() => setRetry((n) => n + 1)}>
+            Retry
+          </button>
+        </div>
+      ) : !result ? (
+        <div className="empty">Loading job history…</div>
+      ) : !result.visits.length ? (
+        <div className="empty">
+          <History size={26} />
+          <strong>No opened jobs yet</strong>
+          <span>Open a job from the opportunity feed to find it here.</span>
+        </div>
+      ) : (
+        result.visits.map((v) => (
+          <article className="job" key={v.fingerprint}>
+            <Mark source={v.source} />
+            <div className="job-info">
+              <div className="job-head">
+                {v.job ? (
+                  <button
+                    className="job-title"
+                    onClick={() => onSelect(v.job!)}
+                  >
+                    {v.job.title}
+                  </button>
+                ) : (
+                  <a
+                    className="job-title"
+                    href={v.url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {v.title}
+                  </a>
+                )}
+              </div>
+              <div className="meta">
+                <a href={v.url} target="_blank" rel="noreferrer">
+                  {lookup(v.source)}
+                </a>
+                <i />
+                <time
+                  dateTime={new Date(v.opened).toISOString()}
+                  title={new Date(v.opened).toLocaleString()}
+                >
+                  Opened {ago(v.opened, now).toLowerCase()}
+                </time>
+              </div>
+              <div className="response-links">
+                {v.job ? (
+                  <ResponseLinks job={v.job} />
+                ) : (
+                  <a
+                    className="apply-link"
+                    href={v.url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open original listing
+                    <ExternalLink size={13} />
+                  </a>
+                )}
+              </div>
+            </div>
+          </article>
+        ))
+      )}
+      {!error && result && result.total > 18 && (
+        <div className="pager">
+          <span>
+            {page * 18 + 1}–{Math.min((page + 1) * 18, result.total)} of{" "}
+            {fmt(result.total)}
+          </span>
+          <button
+            className="control"
+            disabled={!page}
+            onClick={() => setPage((p) => p - 1)}
+          >
+            <ChevronLeft size={15} />
+            Previous
+          </button>
+          <button
+            className="control"
+            disabled={(page + 1) * 18 >= result.total}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            Next
+            <ChevronRight size={15} />
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function ScoutDesk() {
   const [view, setView] = useState<View>("overview"),
     [data, setData] = useState<Dashboard | null>(null),
@@ -274,6 +421,7 @@ export default function ScoutDesk() {
     [log, setLog] = useState<Run | null>(null),
     [mobile, setMobile] = useState(false);
   const initializing = useRef(false);
+  const recordingOpens = useRef(new Set<string>());
   const refresh = useCallback(async () => {
     const snapshot = await api<Dashboard>("/api/dashboard");
     setData(snapshot);
@@ -397,6 +545,7 @@ export default function ScoutDesk() {
     page,
     revision,
     data?.last?.finished,
+    data?.total,
   ]);
   const dirs = data?.directories || [],
     lookup = (id: string) => dirs.find((d) => d.id === id)?.name || id;
@@ -414,6 +563,25 @@ export default function ScoutDesk() {
     setTopic("");
     setRegion("");
     setPage(0);
+  }
+  async function markOpened(job: Job) {
+    if (recordingOpens.current.has(job.id)) return;
+    recordingOpens.current.add(job.id);
+    try {
+      const { moved } = await api<{ moved: boolean }>("/api/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: job.id }),
+        keepalive: true,
+      });
+      revise((n) => n + 1);
+      if (moved) setNotice("Moved to Job history.");
+      void refresh().catch(() => {});
+    } catch {
+      setError("Couldn’t record this job in history. Open it again to retry.");
+    } finally {
+      recordingOpens.current.delete(job.id);
+    }
   }
   async function save(j: Job) {
     if (saving) return;
@@ -457,6 +625,7 @@ export default function ScoutDesk() {
     opportunities: "Opportunity feed",
     saved: "Saved opportunities",
     sources: "Source directory",
+    "job-history": "Job history",
     history: "Scan history",
   };
   const subtitles: Record<View, string> = {
@@ -465,6 +634,7 @@ export default function ScoutDesk() {
       "Explore web and design work from your connected directories.",
     saved: "Revisit the opportunities you’ve bookmarked.",
     sources: "Coverage, refresh intervals and health for each job API.",
+    "job-history": "Jobs you’ve opened, most recent first.",
     history: "Inspect completed scans and individual directory responses.",
   };
   const currentState = activeScan
@@ -492,7 +662,7 @@ export default function ScoutDesk() {
         </a>
         <div className="nav-title">WORKSPACE</div>
         <nav>
-          {nav.slice(0, 3).map(({ id, text, icon: I }) => (
+          {nav.slice(0, 4).map(({ id, text, icon: I }) => (
             <a
               key={id}
               href={"#" + id}
@@ -508,7 +678,7 @@ export default function ScoutDesk() {
         </nav>
         <div className="nav-title two">MONITORING</div>
         <nav>
-          {nav.slice(3).map(({ id, text, icon: I }) => (
+          {nav.slice(4).map(({ id, text, icon: I }) => (
             <a
               key={id}
               href={"#" + id}
@@ -844,16 +1014,38 @@ export default function ScoutDesk() {
                   </div>
                 ) : (
                   jobs.map((j) => (
-                    <article className="job" key={j.id}>
+                    <article
+                      className="job"
+                      key={j.id}
+                      onClick={(event) => {
+                        const target = event.target;
+                        if (!(target instanceof Element)) return;
+                        if (target.closest("a")) {
+                          void markOpened(j);
+                          return;
+                        }
+                        if (
+                          target.closest("button") &&
+                          !target.closest(".job-title")
+                        )
+                          return;
+                        if (window.getSelection()?.toString()) return;
+                        select(j);
+                        void markOpened(j);
+                      }}
+                      onAuxClick={(event) => {
+                        if (
+                          event.button === 1 &&
+                          event.target instanceof Element &&
+                          event.target.closest("a")
+                        )
+                          void markOpened(j);
+                      }}
+                    >
                       <Mark source={j.source} />
                       <div className="job-info">
                         <div className="job-head">
-                          <button
-                            onClick={() => select(j)}
-                            className="job-title"
-                          >
-                            {j.title}
-                          </button>
+                          <button className="job-title">{j.title}</button>
                         </div>
                         <div className="meta">
                           <a href={j.url} target="_blank" rel="noreferrer">
@@ -945,6 +1137,14 @@ export default function ScoutDesk() {
                 </div>
               )}
             </section>
+          )}
+          {view === "job-history" && (
+            <JobHistory
+              revision={revision}
+              lookup={lookup}
+              onSelect={select}
+              now={now}
+            />
           )}
           {view === "sources" && (
             <div className="directory-grid">

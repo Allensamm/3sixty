@@ -4,7 +4,7 @@
 
 ## Using the feed
 
-Filter listings by region, specialty or source. Select the opportunity title for its description and reasons for matching. Use the apply or bid link to respond on the original platform. Listings that publish a recruiting contact also show an email, message or call action.
+Filter listings by region, specialty or source. Opening a job or following its application, source or contact link moves it from the feed into Job history. Job history retains its title and source link after the listing expires. Bookmarks are managed separately. Use the apply or bid link to respond on the original platform. Listings that publish a recruiting contact also show an email, message or call action.
 
 ## Development
 

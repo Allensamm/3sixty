@@ -1,5 +1,12 @@
 import { getDatabase } from "@/db/postgres";
-import { runScan, dashboard, listJobs, bookmark } from "@/lib/scout/service";
+import {
+  runScan,
+  dashboard,
+  listJobs,
+  bookmark,
+  recordJobOpen,
+  listJobHistory,
+} from "@/lib/scout/service";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -11,6 +18,8 @@ export async function GET(req: Request) {
       route = url.pathname.split("/").pop(),
       db = getDatabase();
     if (route === "dashboard") return json(await dashboard(db));
+    if (route === "job-history")
+      return json(await listJobHistory(db, url.searchParams));
     if (route === "jobs") return json(await listJobs(db, url.searchParams));
     return json({ error: "Unknown endpoint" }, 404);
   } catch (e) {
@@ -27,6 +36,22 @@ export async function POST(req: Request) {
       return json({ error: "Cross-origin update rejected" }, 403);
     const route = url.pathname.split("/").pop();
     if (route === "scan") return json(await runScan(db));
+    if (route === "open") {
+      const input = await req.json().catch(() => null);
+      if (
+        !input ||
+        typeof input !== "object" ||
+        !("id" in input) ||
+        typeof input.id !== "string" ||
+        !input.id ||
+        input.id.length > 2048
+      )
+        return json({ error: "Invalid job ID" }, 400);
+      const result = await recordJobOpen(db, input.id);
+      return result.found
+        ? json({ moved: result.moved })
+        : json({ error: "Listing unavailable" }, 404);
+    }
     if (route === "save") {
       const v = (await req.json()) as { id?: string; save?: boolean };
       if (typeof v.id !== "string" || typeof v.save !== "boolean")
