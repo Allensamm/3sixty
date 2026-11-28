@@ -1,28 +1,19 @@
 # 3sixty
 
-3sixty is a private dashboard for website and design opportunities. The scanner reads published JSON APIs, matches titles, skills and descriptions, and groups matching employer, title and location records. Each listing links to the source and shows the terms that triggered the match.
+3sixty is a private scouting dashboard for website and design work. The Next.js application, scanner and search API run on Vercel. The production database is a dedicated Neon PostgreSQL resource connected to the project. Vercel Authentication protects the dashboard and API on every deployment.
 
-## Runtime
+## Using the feed
 
-The app runs on Vinext and Cloudflare Workers with a D1 binding named `DB`. The database stores listings, bookmarks, source cursors, refresh times and scan reports. Run `npm ci`, then `npm run build` in this folder. For a fresh local database, run the following command before `npm run dev`.
+Filter listings by region, specialty or source. Select the opportunity title for its description and reasons for matching. Use the apply or bid link to respond on the original platform. Listings that publish a recruiting contact also show an email, message or call action.
 
-```sh
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_typical_magus.sql
-```
+## Development
 
-## Scheduled scan
+Install dependencies with `npm ci`. Supply `DATABASE_URL` for a development PostgreSQL database on Neon. Run `npm run db:migrate` to initialize its schema, then `npm run dev`. Run `npm run build` and `npm start` to test the production build.
 
-GitHub Actions runs the workflow in `.github/workflows/scout.yml` at minutes 07, 22, 37 and 52 of each UTC hour. It also supports manual dispatch from the repository’s Actions tab. Each invocation calls the private Site, reads back the persisted scan, and reports aggregate counts. GitHub may delay scheduled starts under load.
+## Production
 
-The repository Actions secret `THREESIXTY_SITE_TOKEN` holds the Site-scoped service token. If the Site token is rotated, update this secret. The workflow has no repository write permissions, and sends the token only to the configured HTTPS Site origin.
+Push to `main` to deploy the linked Vercel project. Apply schema changes to the production database before deploying the code that reads them. Configure the project with the Next.js framework preset and Vercel Authentication on all deployments. The storage connection stays in the server environment.
 
-An overlapping invocation coalesces with the existing run. Check the latest scan on a timeout before retrying. Each source observes its own refresh interval and HTTP retry window. Unavailable sources appear in the history, while successful sources commit independently. An open dashboard also checks for a due scan every 30 seconds.
+GitHub Actions calls the Vercel scanner at minutes 07, 22, 37 and 52 of every UTC hour. It also supports manual dispatch. The workflow sends the encrypted repository secret `THREESIXTY_VERCEL_AUTOMATION` in Vercel's automation header and verifies the resulting scan record. GitHub can delay scheduled runs.
 
-The source directory specifies coverage and refresh intervals. Public employer boards contribute their listed vacancies. Freelancer searches include dedicated Squarespace and AI website queries plus older design-project pages. Directory backfills advance over successive runs. Published dates come from the directory. Location filters use provided locations, and budgets keep the original currency.
-
-## Implementation
-
-- `lib/scout/sources.ts` contains the directory adapters and their polling intervals.
-- `lib/scout/model.ts` handles normalization and relevance.
-- `lib/scout/service.ts` manages persistent state, search, bookmarks and scan history.
-- `app/scout-desk.tsx` and `app/globals.css` implement the dashboard.
+`lib/scout/sources.ts` defines the API adapters, paging and refresh intervals. `lib/scout/model.ts` handles matching. `lib/scout/service.ts` handles ingestion, duplicate grouping, search and bookmarks. The source directory and scan history report refresh windows and provider failures.

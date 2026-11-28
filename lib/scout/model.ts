@@ -1,3 +1,4 @@
+import { publishedContact } from "./contact";
 export type RawJob = {
   id: string | number;
   title: string;
@@ -8,6 +9,8 @@ export type RawJob = {
   tags?: string[];
   url: string;
   apply?: string;
+  contactEmail?: string;
+  contactPhone?: string;
   rate?: string;
   kind?: string;
   posted?: number | string;
@@ -24,6 +27,7 @@ export type Job = {
   tags: string;
   url: string;
   apply: string;
+  contact?: string | null;
   rate: string;
   kind: string;
   posted: number;
@@ -232,6 +236,12 @@ export function match(source: string, raw: RawJob, now: number): Job | null {
     tags: tags.join("|"),
     url,
     apply: safeLink(raw.apply) || url,
+    contact: publishedContact(
+      source,
+      detail,
+      raw.contactEmail,
+      raw.contactPhone,
+    ),
     rate: clean(raw.rate),
     kind: clean(raw.kind),
     posted: stamp(raw.posted),

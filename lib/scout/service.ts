@@ -1,23 +1,20 @@
+import type { Database } from "@/db/postgres";
 import { adapters, ApiError } from "./sources";
 import { match, type Job } from "./model";
 import type { Report, Run, Dashboard } from "./types";
 
-const mins = 60_000,
-  day = 86400_000;
+const minute = 60_000,
+  day = 86_400_000;
 type State = {
   id: string;
   checked: number;
   success: number;
   next: number;
   cursor: string;
-  report: string;
+  report: Report;
 };
-type ScanRow = Omit<Run, "reports"> & { reports: string };
-function unpack(row: ScanRow): Run {
-  return { ...row, reports: JSON.parse(row.reports) };
-}
 const fresh =
-  "(expires=0 OR expires>?) AND updated>? AND (source!='freelancer' OR updated>?)";
+  "(l.expires=0 OR l.expires>$1) AND l.updated>$2 AND (l.source!='freelancer' OR l.updated>$3)";
 const freshArgs = (now: number) => [now, now - 7 * day, now - day];
 const fields = [
   "id",
@@ -34,53 +31,43 @@ const fields = [
   "kind",
   "score",
   "posted",
+  "seen",
+  "updated",
   "expires",
   "fingerprint",
+  "contact",
 ];
-const selectJson = fields
-  .map((x) => "json_extract(value,'$." + x + "')")
-  .join(",");
-const upsert =
-  "INSERT INTO listings (" +
-  fields.join(",") +
-  ",seen,updated) SELECT " +
-  selectJson +
-  ",?,? FROM json_each(?) WHERE 1 ON CONFLICT(id) DO UPDATE SET " +
-  fields
-    .filter((x) => x !== "id")
-    .map((x) => x + "=excluded." + x)
-    .join(",") +
-  ",updated=excluded.updated";
+const updates = fields
+  .filter((k) => k !== "id" && k !== "seen")
+  .map((k) => k + "=EXCLUDED." + k)
+  .join(", ");
+const saveListings =
+  "INSERT INTO listings SELECT * FROM jsonb_populate_recordset(NULL::listings, $1::jsonb) ON CONFLICT (id) DO UPDATE SET " +
+  updates;
 
-export async function runScan(db: D1Database) {
+export async function runScan(db: Database) {
   const now = Date.now(),
     id = crypto.randomUUID();
-  await db
-    .prepare(
-      "UPDATE scans SET status='interrupted', finished=? WHERE finished IS NULL AND (started<? OR (started<? AND NOT EXISTS (SELECT 1 FROM source_state WHERE checked>=scans.started)))",
-    )
-    .bind(now, now - 10 * mins, now - 3 * mins)
-    .run();
-  const lock = await db
-    .prepare(
-      "INSERT INTO scans(id,started,status) SELECT ?,?,'running' WHERE NOT EXISTS (SELECT 1 FROM scans WHERE finished IS NULL OR started>?)",
-    )
-    .bind(id, now, now - 60_000)
-    .run();
-  if (!lock.meta.changes)
+  const [, claim] = await db.transaction([
+    db`UPDATE scans SET status='interrupted', finished=${now}
+       WHERE finished IS NULL AND (started<${now - 10 * minute} OR
+         (started<${now - 3 * minute} AND NOT EXISTS(SELECT 1 FROM source_state WHERE checked>=scans.started)))`,
+    db`INSERT INTO scans(id,started,status) SELECT ${id},${now},'running'
+       WHERE NOT EXISTS(SELECT 1 FROM scans WHERE finished IS NULL OR started>${now - minute})
+       ON CONFLICT DO NOTHING RETURNING id`,
+  ]);
+  if (!claim.length)
     return {
       status: "coalesced",
       message: "Another scan is running or just finished.",
     };
   try {
     const states = new Map(
-      (await db.prepare("SELECT * FROM source_state").all<State>()).results.map(
-        (s) => [s.id, s],
-      ),
+      ((await db`SELECT * FROM source_state`) as State[]).map((s) => [s.id, s]),
     );
     const reports: Report[] = [];
     const queue = [...adapters];
-    const work = async () => {
+    async function work() {
       for (let a = queue.shift(); a; a = queue.shift()) {
         const previous = states.get(a.id);
         const report: Report = {
@@ -93,7 +80,7 @@ export async function runScan(db: D1Database) {
         };
         if (
           previous &&
-          previous.next > now + (a.interval === 15 * mins ? 15_000 : 0)
+          previous.next > now + (a.interval === 15 * minute ? 15_000 : 0)
         ) {
           reports.push({
             ...report,
@@ -106,63 +93,57 @@ export async function runScan(db: D1Database) {
         let next = now + a.interval,
           cursor = previous?.cursor || "",
           success = previous?.success || 0;
+        const writes = [];
         try {
           const result = await a.pull(cursor);
-          const unique = new Map<string, Job>();
-          const rawIds = new Set<string>();
+          const unique = new Map<string, Job>(),
+            rawIds = new Set<string>();
           for (const r of result.jobs) {
             rawIds.add(String(r.id));
             const job = match(a.id, r, now);
             if (job) unique.set(job.id, job);
           }
-          const jobs = [...unique.values()];
+          const jobs = [...unique.values()].map((j) => ({
+            ...j,
+            seen: now,
+            updated: now,
+          }));
           report.read = rawIds.size;
           report.matched = jobs.length;
           report.note = result.note;
-          const statements: D1PreparedStatement[] = [];
-          for (let i = 0; i < jobs.length; i += 15)
-            statements.push(
-              db
-                .prepare(upsert)
-                .bind(now, now, JSON.stringify(jobs.slice(i, i + 15))),
+          for (let i = 0; i < jobs.length; i += 100)
+            writes.push(
+              db.query(saveListings, [JSON.stringify(jobs.slice(i, i + 100))]),
             );
           if (["squarespace", "airapps", "fsstudio", "remotive"].includes(a.id))
-            statements.push(
-              db
-                .prepare("DELETE FROM listings WHERE source=? AND updated<?")
-                .bind(a.id, now),
+            writes.push(
+              db`DELETE FROM listings WHERE source=${a.id} AND updated<${now}`,
             );
-          if (statements.length) await db.batch(statements);
           cursor = result.cursor;
           success = now;
         } catch (error) {
+          writes.length = 0;
           report.status = "error";
           report.note =
             error instanceof Error
               ? error.message.slice(0, 170)
               : "Directory unavailable";
-          const delay = error instanceof ApiError ? error.retry : 0;
-          next = now + Math.max(a.interval, delay);
+          next =
+            now +
+            Math.max(a.interval, error instanceof ApiError ? error.retry : 0);
         }
-        await db
-          .prepare(
-            "INSERT INTO source_state(id,checked,success,next,cursor,report) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET checked=excluded.checked,success=excluded.success,next=excluded.next,cursor=excluded.cursor,report=excluded.report",
-          )
-          .bind(a.id, now, success, next, cursor, JSON.stringify(report))
-          .run();
+        writes.push(db`INSERT INTO source_state(id,checked,success,next,cursor,report) VALUES(${a.id},${now},${success},${next},${cursor},${JSON.stringify(report)}::jsonb)
+          ON CONFLICT(id) DO UPDATE SET checked=EXCLUDED.checked,success=EXCLUDED.success,next=EXCLUDED.next,cursor=EXCLUDED.cursor,report=EXCLUDED.report`);
+        await db.transaction(writes);
         reports.push(report);
       }
-    };
-    await Promise.all([work(), work(), work()]);
+    }
+    const workers = await Promise.allSettled([work(), work(), work()]);
+    for (const result of workers)
+      if (result.status === "rejected") throw result.reason;
     const inspected = reports.reduce((n, r) => n + r.read, 0);
-    const count = await db
-      .prepare(
-        "SELECT count(*) AS n FROM (SELECT fingerprint FROM listings GROUP BY fingerprint HAVING MIN(seen)=?)",
-      )
-      .bind(now)
-      .first<{ n: number }>();
-    const errors = reports.filter((r) => r.status === "error").length;
-    const successes = reports.filter((r) => r.status === "ok").length;
+    const errors = reports.filter((r) => r.status === "error").length,
+      successes = reports.filter((r) => r.status === "ok").length;
     const status = errors
       ? successes
         ? "partial"
@@ -170,63 +151,38 @@ export async function runScan(db: D1Database) {
       : successes
         ? "complete"
         : "up to date";
-    await db.batch([
-      db
-        .prepare(
-          "UPDATE scans SET finished=?,status=?,inspected=?,added=?,reports=? WHERE id=?",
-        )
-        .bind(
-          Date.now(),
-          status,
-          inspected,
-          count?.n || 0,
-          JSON.stringify(reports),
-          id,
-        ),
-      db
-        .prepare(
-          "DELETE FROM listings WHERE (source='freelancer' AND updated<?) OR updated<? OR (expires>0 AND expires<?)",
-        )
-        .bind(now - day, now - 7 * day, now),
-      db
-        .prepare("DELETE FROM scans WHERE finished IS NOT NULL AND started<?")
-        .bind(now - 30 * day),
+    const [updated] = await db.transaction([
+      db`UPDATE scans SET finished=${Date.now()},status=${status},inspected=${inspected},reports=${JSON.stringify(reports)}::jsonb,
+        added=(SELECT COUNT(*) FROM (SELECT fingerprint FROM listings GROUP BY fingerprint HAVING MIN(seen)=${now}) AS discovered)
+        WHERE id=${id} RETURNING added`,
+      db`DELETE FROM listings WHERE (source='freelancer' AND updated<${now - day}) OR updated<${now - 7 * day} OR (expires>0 AND expires<${now})`,
+      db`DELETE FROM scans WHERE finished IS NOT NULL AND started<${now - 30 * day}`,
     ]);
-    return { id, status, inspected, added: count?.n || 0 };
-  } catch (e) {
-    await db
-      .prepare("UPDATE scans SET status='interrupted',finished=? WHERE id=?")
-      .bind(Date.now(), id)
-      .run();
-    throw e;
+    return { id, status, inspected, added: updated[0].added };
+  } catch (error) {
+    await db`UPDATE scans SET status='interrupted',finished=${Date.now()} WHERE id=${id}`;
+    throw error;
   }
 }
 function nextScheduledScan(after: number) {
-  // The GitHub workflow runs at minutes 07, 22, 37 and 52 of each UTC hour.
-  const interval = 15 * mins;
-  const offset = 7 * mins;
+  const interval = 15 * minute,
+    offset = 7 * minute;
   return (Math.floor((after - offset) / interval) + 1) * interval + offset;
 }
-
-export async function dashboard(db: D1Database): Promise<Dashboard> {
+export async function dashboard(db: Database): Promise<Dashboard> {
   const now = Date.now();
-  const [states, runs, counts] = await Promise.all([
-    db.prepare("SELECT * FROM source_state").all<State>(),
-    db
-      .prepare("SELECT * FROM scans ORDER BY started DESC LIMIT 30")
-      .all<ScanRow>(),
-    db
-      .prepare(
-        "SELECT COUNT(DISTINCT l.fingerprint) as total, COUNT(DISTINCT CASE WHEN score>=80 THEN l.fingerprint END) AS strong, COUNT(DISTINCT s.fingerprint) AS saved FROM listings l LEFT JOIN saved s ON s.fingerprint=l.fingerprint WHERE " +
-          fresh,
-      )
-      .bind(...freshArgs(now))
-      .first<{ total: number; strong: number; saved: number }>(),
+  const [states, history, counts] = await db.transaction([
+    db`SELECT * FROM source_state`,
+    db`SELECT * FROM scans ORDER BY started DESC LIMIT 30`,
+    db.query(
+      "SELECT COUNT(DISTINCT l.fingerprint) AS total, COUNT(DISTINCT l.fingerprint) FILTER(WHERE score>=80) AS strong, COUNT(DISTINCT s.fingerprint) AS saved FROM listings l LEFT JOIN saved s ON s.fingerprint=l.fingerprint WHERE " +
+        fresh,
+      freshArgs(now),
+    ),
   ]);
-  const history = runs.results.map(unpack),
-    last = history[0] || null;
+  const last = (history as Run[])[0] || null;
   const directories = adapters.map((a) => {
-    const s = states.results.find((r) => r.id === a.id);
+    const state = (states as State[]).find((v) => v.id === a.id);
     return {
       id: a.id,
       name: a.name,
@@ -234,93 +190,83 @@ export async function dashboard(db: D1Database): Promise<Dashboard> {
       area: a.area,
       scope: a.scope,
       interval: a.interval,
-      report: s ? JSON.parse(s.report) : null,
-      checked: s?.checked || 0,
-      next: s?.next || 0,
-      success: s?.success || 0,
+      report: state?.report ?? null,
+      checked: state?.checked || 0,
+      next: state?.next || 0,
+      success: state?.success || 0,
     };
   });
   return {
-    total: counts?.total || 0,
-    strong: counts?.strong || 0,
-    saved: counts?.saved || 0,
-    active: directories.filter((s) => s.report?.status === "ok").length,
+    total: counts[0].total,
+    strong: counts[0].strong,
+    saved: counts[0].saved,
+    active: directories.filter((d) => d.report?.status === "ok").length,
     last,
     directories,
-    history,
+    history: history as Run[],
     next: nextScheduledScan(last?.started ?? now),
   };
 }
-export async function listJobs(db: D1Database, q: URLSearchParams) {
+export async function listJobs(db: Database, q: URLSearchParams) {
   const clauses = [fresh],
-    args: (string | number)[] = [...freshArgs(Date.now())];
+    args: (string | number)[] = freshArgs(Date.now());
   const term = (q.get("q") || "").trim().slice(0, 200);
   if (term) {
-    clauses.push(
-      "instr(lower(title||' '||company||' '||tags||' '||detail),lower(?))>0",
-    );
     args.push(term);
+    clauses.push(
+      "strpos(lower(title||' '||company||' '||tags||' '||detail),lower($" +
+        args.length +
+        "))>0",
+    );
   }
   for (const [key, column] of [
     ["region", "regions"],
     ["source", "source"],
     ["topic", "tags"],
   ]) {
-    const val = q.get(key);
-    if (!val) continue;
-    if (key === "source") {
-      clauses.push(column + "=?");
-      args.push(val);
-    } else {
-      clauses.push("instr('|'||" + column + "||'|','|'||?||'|')>0");
-      args.push(val);
-    }
+    const value = q.get(key);
+    if (!value) continue;
+    const bind = "$" + args.push(value);
+    clauses.push(
+      key === "source"
+        ? column + "=" + bind
+        : "strpos('|'||" + column + "||'|','|'||" + bind + "||'|')>0",
+    );
   }
   if (q.get("saved") === "1") clauses.push("s.fingerprint IS NOT NULL");
   const base =
     " FROM listings l LEFT JOIN saved s ON s.fingerprint=l.fingerprint WHERE " +
     clauses.join(" AND ");
   const pick =
-    "WITH filtered AS (SELECT l.*, s.fingerprint IS NOT NULL AS saved, COUNT(*) OVER(PARTITION BY l.fingerprint) AS copies, ROW_NUMBER() OVER(PARTITION BY l.fingerprint ORDER BY score DESC, posted DESC, id ASC) AS rank" +
+    "WITH filtered AS (SELECT l.*, (s.fingerprint IS NOT NULL)::int AS saved, COUNT(*) OVER(PARTITION BY l.fingerprint) AS copies, ROW_NUMBER() OVER(PARTITION BY l.fingerprint ORDER BY score DESC, posted DESC, id) AS rank" +
     base +
     ") ";
   const sort =
     q.get("sort") === "match"
       ? "score DESC, (regions LIKE '%|US|%' OR regions LIKE '%|EU|%') DESC, posted DESC"
       : "posted DESC, score DESC";
-  const page = Math.max(0, Math.floor(Number(q.get("page")) || 0));
-  const [jobs, count] = await Promise.all([
-    db
-      .prepare(
-        pick +
-          "SELECT * FROM filtered WHERE rank=1 ORDER BY " +
-          sort +
-          ", id LIMIT 18 OFFSET ?",
-      )
-      .bind(...args, page * 18)
-      .all<Job>(),
-    db
-      .prepare("SELECT COUNT(DISTINCT l.fingerprint) AS n" + base)
-      .bind(...args)
-      .first<{ n: number }>(),
+  const page = Math.max(
+    0,
+    Math.min(1_000_000, Math.floor(Number(q.get("page")) || 0)),
+  );
+  const [jobs, count] = await db.transaction([
+    db.query(
+      pick +
+        "SELECT * FROM filtered WHERE rank=1 ORDER BY " +
+        sort +
+        ", id LIMIT 18 OFFSET $" +
+        (args.length + 1),
+      [...args, page * 18],
+    ),
+    db.query("SELECT COUNT(DISTINCT l.fingerprint) AS n" + base, args),
   ]);
-  return { jobs: jobs.results, total: count?.n || 0, page };
+  return { jobs: jobs as Job[], total: count[0].n, page };
 }
-export async function bookmark(db: D1Database, id: string, save: boolean) {
-  const job = await db
-    .prepare("SELECT fingerprint FROM listings WHERE id=?")
-    .bind(id)
-    .first<{ fingerprint: string }>();
-  if (!job) return false;
+export async function bookmark(db: Database, id: string, save: boolean) {
+  const rows = await db`SELECT fingerprint FROM listings WHERE id=${id}`;
+  if (!rows.length) return false;
   if (save)
-    await db
-      .prepare("INSERT OR IGNORE INTO saved(fingerprint,added) VALUES(?,?)")
-      .bind(job.fingerprint, Date.now())
-      .run();
-  else
-    await db
-      .prepare("DELETE FROM saved WHERE fingerprint=?")
-      .bind(job.fingerprint)
-      .run();
+    await db`INSERT INTO saved(fingerprint,added) VALUES(${rows[0].fingerprint},${Date.now()}) ON CONFLICT DO NOTHING`;
+  else await db`DELETE FROM saved WHERE fingerprint=${rows[0].fingerprint}`;
   return true;
 }

@@ -1392,3 +1392,40 @@ dialog::backdrop {
     transition-duration: 0.01ms !important;
   }
 }
+
+.response-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 10px;
+}
+.apply-link,
+.contact-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.apply-link {
+  color: var(--green);
+  font-weight: 600;
+}
+.contact-link {
+  color: #b3c8cc;
+}
+.apply-link:hover,
+.contact-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.contact-note {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.modal-actions {
+  flex-wrap: wrap;
+}

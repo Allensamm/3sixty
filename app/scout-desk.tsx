@@ -12,6 +12,9 @@ import {
   Crosshair,
   Database,
   ExternalLink,
+  MessageCircle,
+  Mail,
+  Phone,
   Globe2,
   History,
   LayoutDashboard,
@@ -201,6 +204,51 @@ function Modal({
     </dialog>
   );
 }
+function ResponseLinks({
+  job,
+  expanded = false,
+}: {
+  job: Job;
+  expanded?: boolean;
+}) {
+  const bid = job.source === "freelancer";
+  const label = bid ? "Bid on Freelancer" : "Apply on source";
+  const contact = job.contact || "";
+  const email = contact.startsWith("mailto:");
+  const call = contact.startsWith("tel:");
+  const ContactIcon = email ? Mail : call ? Phone : MessageCircle;
+  return (
+    <>
+      <a
+        className={expanded ? "primary" : "apply-link"}
+        href={job.apply || job.url}
+        target="_blank"
+        rel="noreferrer"
+        aria-label={label + " for " + job.title}
+      >
+        {label}
+        <ExternalLink size={13} />
+      </a>
+      {contact && (
+        <a
+          className={expanded ? "control" : "contact-link"}
+          href={
+            email
+              ? contact + "?subject=" + encodeURIComponent(job.title)
+              : contact
+          }
+          target={email || call ? undefined : "_blank"}
+          rel="noreferrer"
+          aria-label={"Contact the poster of " + job.title}
+        >
+          <ContactIcon size={14} />
+          {email ? "Email poster" : call ? "Call contact" : "Message poster"}
+        </a>
+      )}
+    </>
+  );
+}
+
 export default function ScoutDesk() {
   const [view, setView] = useState<View>("overview"),
     [data, setData] = useState<Dashboard | null>(null),
@@ -839,6 +887,9 @@ export default function ScoutDesk() {
                             ))}
                           {j.rate && <span className="rate">{j.rate}</span>}
                         </div>
+                        <div className="response-links">
+                          <ResponseLinks job={j} />
+                        </div>
                       </div>
                       <div className="job-side">
                         <span
@@ -1030,16 +1081,14 @@ export default function ScoutDesk() {
               ? selected.copies + " matching source records"
               : "Matched on the directory’s public API"}
           </small>
+          {selected.source === "freelancer" && (
+            <p className="contact-note">
+              Place a bid on the project page. Freelancer opens chat when the
+              client messages you or awards the project.
+            </p>
+          )}
           <div className="modal-actions">
-            <a
-              className="primary"
-              href={selected.apply}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open original listing
-              <ExternalLink size={15} />
-            </a>
+            <ResponseLinks job={selected} expanded />
             <button
               className="control"
               onClick={() => void save(selected)}

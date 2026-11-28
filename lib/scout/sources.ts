@@ -287,6 +287,7 @@ const remoteok: Adapter = {
           posted: j.epoch,
           url: j.url,
           kind: "Remote",
+          apply: j.apply_url,
         })),
     );
   },
@@ -353,6 +354,14 @@ const jobtech: Adapter = {
             posted: j.publication_date,
             expires: j.application_deadline,
             url: j.webpage_url,
+            apply: j.application_details?.url,
+            contactEmail:
+              j.application_details?.email ||
+              j.application_contacts?.find((c: Row) => c.email)?.email,
+            contactPhone:
+              j.application_contacts?.find((c: Row) => c.telephone || c.mobile)
+                ?.telephone ||
+              j.application_contacts?.find((c: Row) => c.mobile)?.mobile,
           });
         if (
           (d.total?.value ?? found.length) <=

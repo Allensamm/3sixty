@@ -1,14 +1,15 @@
-import { env } from "cloudflare:workers";
+import { getDatabase } from "@/db/postgres";
 import { runScan, dashboard, listJobs, bookmark } from "@/lib/scout/service";
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+export const maxDuration = 300;
 const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 export async function GET(req: Request) {
   try {
     const url = new URL(req.url),
       route = url.pathname.split("/").pop(),
-      db = env.DB;
-    if (!db) throw new Error("Storage unavailable");
+      db = getDatabase();
     if (route === "dashboard") return json(await dashboard(db));
     if (route === "jobs") return json(await listJobs(db, url.searchParams));
     return json({ error: "Unknown endpoint" }, 404);
@@ -21,10 +22,9 @@ export async function POST(req: Request) {
   try {
     const url = new URL(req.url),
       origin = req.headers.get("origin"),
-      db = env.DB;
+      db = getDatabase();
     if (origin && origin !== url.origin)
       return json({ error: "Cross-origin update rejected" }, 403);
-    if (!db) throw new Error("Storage unavailable");
     const route = url.pathname.split("/").pop();
     if (route === "scan") return json(await runScan(db));
     if (route === "save") {

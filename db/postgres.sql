@@ -1,0 +1,23 @@
+CREATE TABLE IF NOT EXISTS listings (
+  id text PRIMARY KEY, source text NOT NULL, title text NOT NULL, company text NOT NULL,
+  location text NOT NULL, regions text NOT NULL, tags text NOT NULL, detail text NOT NULL,
+  url text NOT NULL, apply text NOT NULL, rate text NOT NULL, kind text NOT NULL,
+  score integer NOT NULL, posted bigint NOT NULL, seen bigint NOT NULL,
+  updated bigint NOT NULL, expires bigint NOT NULL, fingerprint text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS listing_posted ON listings(posted);
+CREATE INDEX IF NOT EXISTS listing_fingerprint ON listings(fingerprint);
+CREATE TABLE IF NOT EXISTS saved (fingerprint text PRIMARY KEY, added bigint NOT NULL);
+CREATE TABLE IF NOT EXISTS scans (
+  id text PRIMARY KEY, started bigint NOT NULL, finished bigint, status text NOT NULL,
+  inspected integer NOT NULL DEFAULT 0, added integer NOT NULL DEFAULT 0,
+  reports jsonb NOT NULL DEFAULT '[]'::jsonb
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_running_scan ON scans ((1)) WHERE finished IS NULL;
+CREATE INDEX IF NOT EXISTS scan_started ON scans(started);
+CREATE TABLE IF NOT EXISTS source_state (
+  id text PRIMARY KEY, checked bigint NOT NULL, success bigint NOT NULL, next bigint NOT NULL,
+  cursor text NOT NULL, report jsonb NOT NULL
+);
+
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS contact text;
