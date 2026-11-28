@@ -57,7 +57,7 @@ export async function scanLeads(db: Database) {
   const now = Date.now();
   await db`DELETE FROM lead_inbox WHERE queued<${now - retention}`;
   const queued =
-    await db`SELECT id,doc FROM lead_inbox ORDER BY queued,id LIMIT 100`;
+    await db`SELECT id,doc FROM lead_inbox ORDER BY queued,id LIMIT 300`;
   const local: Post[] = queued.flatMap((r) => (r.doc ? [r.doc as Post] : []));
   const refs = queued.filter((r) => !r.doc).map((r) => String(r.id));
   const refBatches = Array.from(

@@ -37,12 +37,13 @@ const retention = 14 * 24 * time.Hour
 
 var client = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 var webTerms = regexp.MustCompile("(?i)website|web site|web.?design|web.?develop|squarespace|webseite|webentwickl|shopify|webflow|wordpress|full.?stack|landing page|checkout|online (store|shop)|site redesign|web app|e.?commerce|my site|our site")
-var requestTerms = regexp.MustCompile("(?i)need|hire|help|looking|recommend|struggl|seeking|anyone|anybody|want|broken|crash|work|suche|brauch|wer kann")
-var launchTerms = regexp.MustCompile("(?i)start|launch|open|found|setting up|set up|new venture|eröffn|gründe")
+var requestTerms = regexp.MustCompile("(?i)need|hire|hiring|ISO |help|looking for|recommend|struggl|seeking|anyone|anybody|want|broken|crash|not working|suche|brauch|wer kann")
+var launchTerms = regexp.MustCompile(`(?i)\b(i|we|our|my|ich|wir)\b.{0,70}\b(starting|launching|opening|started|launched|opened|founding|building|gründe|eröffne)|\b(starting|launching|opening|setting up) (my|our)\b|opening day|launch day|new venture`)
+var namedLaunch = regexp.MustCompile(`(?i)\b(i|we)(’ve|'ve| have)? (just |recently |finally )(launched|opened|founded)\b`)
 var businessTerms = regexp.MustCompile("(?i)business|company|start.?up|studio|bakery|shop|store|practice|agency|consultancy|restaurant|brand|caf[eé]|boutique|nonprofit|service|clinic|salon|label|firm|unternehmen|laden|praxis|geschäft|venture")
 
 func shortlist(text string) bool {
-	return (webTerms.MatchString(text) && requestTerms.MatchString(text)) || (launchTerms.MatchString(text) && businessTerms.MatchString(text))
+	return (webTerms.MatchString(text) && requestTerms.MatchString(text)) || (launchTerms.MatchString(text) && businessTerms.MatchString(text)) || namedLaunch.MatchString(text)
 }
 func readJSON(ctx context.Context, address string, dst any) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", address, nil)
@@ -130,7 +131,7 @@ func mastodon(ctx context.Context, tag string) ([]post, error) {
 	return posts, nil
 }
 func timelines(ctx context.Context, source string) (batch, error) {
-	queries := []string{"website", "Squarespace", "web designer", "landing page", "starting a business", "opening my", "launching my"}
+	queries := []string{"website", "Squarespace", "web designer", "landing page", "starting a business", "opening my", "launching my", "looking for a web designer", "website redesign", "building a business", "my first business"}
 	lookup := hn
 	if source == "Mastodon" {
 		queries = []string{"SmallBusiness", "NewBusiness", "Startup", "Squarespace", "WebDesign", "BuildInPublic", "Webentwicklung"}
@@ -223,7 +224,7 @@ func replay(ctx context.Context, last int64) (batch, error) {
 			out.status = "ok"
 			break
 		}
-		if len(out.refs) >= 100 {
+		if len(out.refs) >= 350 {
 			break
 		}
 	}

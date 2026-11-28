@@ -104,6 +104,17 @@ export function plausible(text: string) {
   if (exclude.test(plain) || pitch.test(plain)) return false;
   return (
     launch.test(plain) ||
+    /\b(?:i|we)(?:'ve| have)? (?:just |recently |finally )(?:launched|opened|founded)\b/i.test(
+      plain,
+    ) ||
+    (/\b(?:i'm|we're|i am|we are) (?:currently )?building\b/i.test(plain) &&
+      /\b(?:business|company|startup|studio|shop|practice|agency|store)\b/i.test(
+        plain,
+      )) ||
+    (site.test(plain) &&
+      /\b(?:ISO|hiring|looking for|recommendations?|any recs|any leads)\b/i.test(
+        plain,
+      )) ||
     broken.test(plain) ||
     (site.test(plain) && request.test(plain)) ||
     (/\b(?:my|our|we|i)\b/i.test(plain) &&
