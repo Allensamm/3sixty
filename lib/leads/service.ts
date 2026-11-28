@@ -101,7 +101,12 @@ export async function leadFeed(db: Database): Promise<LeadFeed> {
     db`SELECT source,status,checked,inspected FROM lead_sources WHERE checked>0 ORDER BY source`,
   ]);
   return {
-    leads: rows.map((r) => ({ ...r.doc, seen: r.seen }) as Lead),
+    leads: rows.flatMap((r) => {
+      const lead = { ...r.doc, seen: r.seen } as Lead;
+      if (lead.model) return [lead];
+      const advice = assess(lead.text);
+      return advice ? [{ ...lead, ...advice }] : [];
+    }),
     checks: checks as LeadFeed["checks"],
   };
 }

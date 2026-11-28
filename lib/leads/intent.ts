@@ -32,6 +32,10 @@ const broken =
   /\b(?:my|our)\b.{0,40}\b(?:site|website|store|squarespace|checkout)\b.{0,30}\b(?:keeps? crashing|is broken|is down|won't load|doesn't work|stopped working)\b/i;
 const launch =
   /\b(?:(?:i(?:'m| am|'ve)?|we(?:'re| are|'ve)?|my (?:partner|cofounder) and i)[\s,]+(?:have |are |am |just |recently |finally |about to |planning (?:on |to )?|in the process of |going to |getting ready to |preparing to |hoping to |excited to ){0,4}(?:start(?:ing|ed)?|launch(?:ing|ed)?|open(?:ing|ed)?|found(?:ing|ed)|set(?:ting)? up)|(?:starting|launching|opening|setting up) (?:my|our))\b.{0,78}\b(?:small business|business|company|start[- ]?up|studio|bakery|shop|store|practice|agency|consultancy|restaurant|brand|cafe|café|boutique|nonprofit|service|clinic|salon|bookshop|label|firm)\b|\b(?:ich gründe|wir gründen|ich eröffne|wir eröffnen)\b.{0,65}\b(?:unternehmen|firma|laden|praxis|studio|geschäft)\b/i;
+const negatedAsk =
+  /\b(?:do not|don't|does not|doesn't|did not|didn't|never|no longer) (?:really |actually )?(?:need|want|seek|require)\b/i;
+const poorLaunchEvidence =
+  /\b(?:set(?:ting)? up shop at|pop[- ]?up|vendor booth|stall at|merch drop|(?:opened|launched) (?:an? |my |our )?[^.!?]{0,55}(?:online (?:shop|store)|etsy (?:shop|store)))\b/i;
 const retrospective =
   /\b(?:when (?:i|we) (?:first )?(?:started|launched|opened|founded)|(?:years|decades) ago|back in (?:19|20)\d{2})\b/i;
 const pitch =
@@ -55,6 +59,7 @@ export function assess(text: string): Advice | null {
   for (const sentence of fragments) {
     const s = normalize(sentence);
     if (s.length > 750) continue;
+    if (negatedAsk.test(s)) continue;
     const website = site.exec(s);
     const ask = request.exec(s);
     if (
@@ -87,7 +92,8 @@ export function assess(text: string): Advice | null {
     };
   }
   const evidence = fragments.find((x) => launch.test(normalize(x)));
-  if (!evidence || retrospective.test(plain)) return null;
+  if (!evidence || retrospective.test(plain) || poorLaunchEvidence.test(plain))
+    return null;
   return {
     kind: "launch",
     evidence: evidence.slice(0, 470),
