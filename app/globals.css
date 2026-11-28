@@ -1429,3 +1429,153 @@ dialog::backdrop {
 .modal-actions {
   flex-wrap: wrap;
 }
+
+.leads-view {
+  display: grid;
+  gap: 16px;
+}
+.lead-monitor {
+  padding: 20px 22px;
+  background: #111d18;
+  border: 1px solid #2a4134;
+  border-radius: 10px;
+}
+.lead-monitor-head,
+.lead-monitor-head > div,
+.lead-controls,
+.lead-controls label,
+.lead-controls button,
+.lead-filters,
+.lead-byline,
+.lead-tags,
+.lead-footer,
+.lead-footer a,
+.lead-checks {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.lead-monitor-head,
+.lead-footer {
+  justify-content: space-between;
+}
+.lead-monitor-head > div > svg,
+.lead-footer a {
+  color: var(--green);
+}
+.lead-monitor h2 {
+  font-size: 19px;
+  letter-spacing: -0.45px;
+}
+.lead-controls {
+  margin: 18px 0 9px;
+  font-size: 14px;
+}
+.lead-controls input {
+  accent-color: var(--green);
+}
+.lead-health,
+.lead-checks,
+.lead-tags,
+.lead-footer small {
+  font: 11px/1.5 var(--mono);
+  color: var(--muted);
+}
+.lead-controls button,
+.lead-filters button {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.lead-controls button {
+  margin-left: auto;
+}
+.lead-filters button[aria-pressed="true"],
+.lead-controls button[aria-pressed="true"] {
+  background: #193127;
+  border-color: #356048;
+  color: var(--green);
+}
+.lead-cadence,
+.lead-notice {
+  color: #b3c2b8;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.lead-checks {
+  margin-top: 10px;
+  gap: 6px 16px;
+}
+.lead-filters,
+.lead-card {
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--border);
+}
+.lead-card:last-child {
+  border-bottom: 0;
+}
+.lead-byline {
+  overflow-wrap: anywhere;
+}
+.lead-byline span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.lead-tags {
+  margin-top: 10px;
+}
+.lead-card blockquote {
+  border-left: 2px solid #44634f;
+  padding-left: 14px;
+  margin: 17px 0;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.55;
+  max-width: 85ch;
+  overflow-wrap: anywhere;
+}
+.lead-advice {
+  max-width: 90ch;
+}
+.lead-advice b {
+  color: #b7d8c5;
+  font: 12px var(--mono);
+}
+.lead-advice p {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #c9d0cd;
+  margin-top: 4px;
+}
+.lead-footer {
+  margin-top: 15px;
+}
+.lead-footer a {
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 13px;
+}
+.lead-footer a:hover {
+  text-decoration: underline;
+}
+@media (max-width: 600px) {
+  .lead-card,
+  .lead-monitor,
+  .lead-filters {
+    padding: 15px;
+  }
+  .lead-controls button {
+    margin-left: 0;
+  }
+  .lead-controls {
+    gap: 7px;
+  }
+  .lead-monitor-head .primary {
+    padding: 8px;
+    font-size: 12px;
+  }
+}

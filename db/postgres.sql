@@ -27,3 +27,16 @@ CREATE TABLE IF NOT EXISTS job_history (
   title text NOT NULL, url text NOT NULL, opened bigint NOT NULL
 );
 CREATE INDEX IF NOT EXISTS job_history_opened ON job_history(opened DESC, fingerprint);
+
+CREATE TABLE IF NOT EXISTS lead_reviews (
+  id text PRIMARY KEY, posted bigint NOT NULL, checked bigint NOT NULL, seen bigint NOT NULL,
+  reviewed_by_ai boolean NOT NULL, doc jsonb
+);
+CREATE INDEX IF NOT EXISTS lead_posted ON lead_reviews(posted DESC);
+CREATE TABLE IF NOT EXISTS lead_sources (
+  source text PRIMARY KEY, started bigint NOT NULL, checked bigint NOT NULL DEFAULT 0,
+  cursor_us bigint NOT NULL DEFAULT 0, status text NOT NULL DEFAULT 'pending', inspected integer NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS lead_inbox (id text PRIMARY KEY, doc jsonb, queued bigint NOT NULL);
+CREATE INDEX IF NOT EXISTS lead_inbox_queued ON lead_inbox(queued,id);

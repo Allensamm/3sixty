@@ -37,7 +37,15 @@ jobs:
 
           async function run() {
             if (!process.env.VERCEL_AUTOMATION) throw new Error("The Vercel automation secret is missing.");
-            const result = await request("/api/scan", "POST");
+            async function publicPosts() {
+              const {engine,reports} = await request("/api/public-scout","POST");
+              if (engine !== "go") throw new Error("Go collector unavailable.");
+              const reviewed = await request("/api/lead-scan","POST");
+              for (const source of reports) console.log("Public posts:", source.source, source.status, source.inspected, "inspected");
+              console.log("Lead scout:", reviewed.added, "matches");
+              if (reports.every(source => source.status === "unavailable")) throw new Error("All public post sources are unavailable.");
+            }
+            const [result] = await Promise.all([request("/api/scan","POST"), publicPosts()]);
             for (let attempt = 0; attempt < 25; attempt++) {
               const state = await request("/api/dashboard");
               const scan = result.id ? state.history.find(item => item.id === result.id) : state.last;

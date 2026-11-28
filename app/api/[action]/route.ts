@@ -7,6 +7,8 @@ import {
   recordJobOpen,
   listJobHistory,
 } from "@/lib/scout/service";
+import { leadFeed, liveCandidates, scanLeads } from "@/lib/leads/service";
+import { validUri } from "@/lib/leads/stream";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -17,6 +19,7 @@ export async function GET(req: Request) {
     const url = new URL(req.url),
       route = url.pathname.split("/").pop(),
       db = getDatabase();
+    if (route === "leads") return json(await leadFeed(db));
     if (route === "dashboard") return json(await dashboard(db));
     if (route === "job-history")
       return json(await listJobHistory(db, url.searchParams));
@@ -35,6 +38,22 @@ export async function POST(req: Request) {
     if (origin && origin !== url.origin)
       return json({ error: "Cross-origin update rejected" }, 403);
     const route = url.pathname.split("/").pop();
+    if (route === "lead-scan") return json(await scanLeads(db));
+    if (route === "lead-live") {
+      const input = (await req.json().catch(() => null)) as {
+        uris?: unknown;
+      } | null;
+      if (
+        !Array.isArray(input?.uris) ||
+        !input.uris.length ||
+        input.uris.length > 25 ||
+        !input.uris.every(
+          (uri: unknown) => typeof uri === "string" && validUri.test(uri),
+        )
+      )
+        return json({ error: "Invalid Bluesky posts" }, 400);
+      return json({ added: await liveCandidates(db, input.uris) });
+    }
     if (route === "scan") return json(await runScan(db));
     if (route === "open") {
       const input = await req.json().catch(() => null);

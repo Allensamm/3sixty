@@ -1,1 +1,9 @@
-{ "$schema": "https://openapi.vercel.sh/vercel.json", "framework": "nextjs" }
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "functions": {
+    "api/public-scout.go": {
+      "maxDuration": 60
+    }
+  }
+}
