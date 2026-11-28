@@ -7,6 +7,7 @@ export type Post = {
   url: string;
   posted: number;
   text: string;
+  parentText?: string;
 };
 export type Advice = {
   kind: LeadKind;
@@ -128,4 +129,11 @@ export function plausible(text: string) {
         plain,
       ))
   );
+}
+
+export function supportedEvidence(kind: LeadKind, quote: string) {
+  return kind === "launch"
+    ? !poorLaunchEvidence.test(normalize(quote)) &&
+        !retrospective.test(normalize(quote))
+    : !negatedAsk.test(normalize(quote));
 }

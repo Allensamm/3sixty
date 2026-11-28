@@ -1,5 +1,6 @@
 import type { Database } from "@/db/postgres";
 import {
+  supportedEvidence,
   plausible,
   assess,
   type Post,
@@ -103,7 +104,8 @@ export async function leadFeed(db: Database): Promise<LeadFeed> {
   return {
     leads: rows.flatMap((r) => {
       const lead = { ...r.doc, seen: r.seen } as Lead;
-      if (lead.model) return [lead];
+      if (lead.model)
+        return supportedEvidence(lead.kind, lead.evidence) ? [lead] : [];
       const advice = assess(lead.text);
       return advice ? [{ ...lead, ...advice }] : [];
     }),

@@ -1,4 +1,4 @@
-import type { Post } from "./intent";
+import { plausible, type Post } from "./intent";
 import { validUri } from "./stream";
 export const retention = 14 * 86_400_000;
 async function read<T>(url: URL): Promise<T> {
@@ -22,10 +22,44 @@ export async function blueskyPosts(uris: string[]) {
   type View = {
     uri: string;
     author: { handle: string; labels?: unknown[] };
-    record: { text: string; createdAt: string };
+    record: {
+      text: string;
+      createdAt: string;
+      reply?: { parent?: { uri?: string } };
+    };
     labels?: unknown[];
   };
   const data = await read<{ posts: View[] }>(url);
+  const parents = [
+    ...new Set(
+      data.posts
+        .filter(
+          (p) =>
+            !p.labels?.length &&
+            !p.author.labels?.length &&
+            typeof p.record.text === "string" &&
+            plausible(p.record.text),
+        )
+        .map((p) => p.record.reply?.parent?.uri)
+        .filter((uri): uri is string => !!uri && validUri.test(uri)),
+    ),
+  ];
+  const context = new Map<string, string>();
+  if (parents.length) {
+    const lookup = new URL(url.origin + url.pathname);
+    for (const uri of parents) lookup.searchParams.append("uris", uri);
+    const result = await read<{ posts: View[] }>(lookup).catch(() => ({
+      posts: [],
+    }));
+    for (const p of result.posts)
+      if (
+        !p.labels?.length &&
+        !p.author.labels?.length &&
+        parents.includes(p.uri) &&
+        typeof p.record.text === "string"
+      )
+        context.set(p.uri, p.record.text.slice(0, 400));
+  }
   return data.posts
     .filter(
       (p) =>
@@ -47,6 +81,7 @@ export async function blueskyPosts(uris: string[]) {
           encodeURIComponent(rkey),
         posted: Date.parse(p.record.createdAt),
         text: p.record.text,
+        parentText: context.get(p.record.reply?.parent?.uri ?? ""),
       };
     });
 }
