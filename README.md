@@ -6,9 +6,15 @@
 
 Filter listings by region, specialty or source. Opening a job or following its application, source or contact link moves it from the feed into Job history. Job history retains its title and source link after the listing expires. Bookmarks are managed separately. Use the apply or bid link to respond on the original platform. Listings that publish a recruiting contact also show an email, message or call action.
 
+## Public lead scout
+
+Open **Lead scout** to see first-person business launches and requests for website help. Each referral includes a quotation, the original public post, and a suggested next step. Bluesky streams while this view is open. The Go collector also resumes the public stream from a saved checkpoint and checks Hacker News search and selected Mastodon hashtags. The dashboard runs a check every minute while open. GitHub Actions runs the collector in the background alongside the directory scan.
+
+The advisor checks Vercel’s published prices before requesting the free Nemotron model. If the model is unavailable, explicit matches get a source-based suggestion. Desktop alerts are opt-in and require the Lead scout view to be open. Recent posts remain in the lead feed for 14 days.
+
 ## Development
 
-Install dependencies with `npm ci`. Supply `DATABASE_URL` for a development PostgreSQL database on Neon. Run `npm run db:migrate` to initialize its schema, then `npm run dev`. Run `npm run build` and `npm start` to test the production build.
+Install dependencies with `npm ci`. Supply `DATABASE_URL` for a development PostgreSQL database on Neon. Run `npm run db:migrate` to initialize its schema, then `npm run dev`. To run the Go collector and Next.js dashboard together locally, install Go 1.26 and use `vercel dev` from the project root. Run `npm run build` and `npm start` to test the production build.
 
 ## Production
 

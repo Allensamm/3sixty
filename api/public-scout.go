@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"github.com/Allensamm/3sixty/internal/leads"
+	"github.com/Allensamm/3sixty/collector/leads"
 	"net/http"
 )
 
