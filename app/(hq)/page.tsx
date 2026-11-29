@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import {
   ArrowRight, BellRing, Check, Clock, FileText, IdCard, Megaphone, MessageSquare, Radar, ScanSearch,
@@ -24,7 +25,8 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 const CTA = "Get your first 15 roles free";
 const MICRO = "No card. 10 days free. Up to 100 roles.";
 const Words = ({ text }: { text: string }) => (
-  <>{text.split(" ").map((w, i) => <span key={i} className="w-wrap"><span className="w">{w}</span> </span>)}</>
+  // The space sits between the word boxes: a trailing space inside an inline-block is dropped.
+  <>{text.split(" ").map((w, i, all) => <Fragment key={i}><span className="w-wrap"><span className="w">{w}</span></span>{i < all.length - 1 ? " " : ""}</Fragment>)}</>
 );
 
 export default async function Landing() {
@@ -50,7 +52,7 @@ export default async function Landing() {
         </div>
       </header>
 
-      <main>
+      <main className="hq-land-main">
         {/* Hero */}
         <section className="hq-hero">
           <div className="hq-wrap hq-hero-grid">
@@ -133,7 +135,7 @@ export default async function Landing() {
               <p className="hq-sub">About two minutes of your time to set up. After that, 3sixty works while you sleep.</p>
             </div>
             <HowItWorks />
-            <div style={{ marginTop: 40, display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }} data-reveal>
+            <div className="hq-cta-stack" style={{ marginTop: 40 }} data-reveal>
               <Link href="/signup" className="hq-btn go lg">{CTA} <ArrowRight /></Link>
               <span className="hq-micro" style={{ margin: 0 }}>{MICRO}</span>
             </div>
@@ -279,14 +281,14 @@ export default async function Landing() {
       <footer className="hq-footer">
         <div className="hq-wrap hq-footer-grid">
           <div>
-            <Wordmark size={18} />
+            <Wordmark size={20} />
             <p style={{ margin: "12px 0 0", maxWidth: 320, lineHeight: 1.6 }}>Your 24/7 headhunter: the whole job market swept for you, and real experts on your CV.</p>
           </div>
           <div><b>Product</b><a href="#how">How it works</a><a href="#experts">CV experts</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></div>
           <div><b>Account</b><Link href="/signup">Start free</Link><Link href="/login">Log in</Link></div>
-          <div><b>Trust</b><span><Sparkles style={{ width: 13, verticalAlign: -2 }} /> Nothing invented on your CV</span><span><ShieldCheck style={{ width: 13, verticalAlign: -2 }} /> Files checked before upload</span></div>
+          <div><b>Trust</b><span className="hq-foot-trust"><Sparkles /> Nothing invented on your CV</span><span className="hq-foot-trust"><ShieldCheck /> Files checked before upload</span></div>
         </div>
-        <div className="hq-wrap" style={{ marginTop: 30, fontSize: 12.5 }}>© {new Date().getFullYear()} 3sixty.</div>
+        <div className="hq-wrap hq-footer-base">© {new Date().getFullYear()} 3sixty. All rights reserved.</div>
       </footer>
     </>
   );

@@ -528,7 +528,7 @@
 .hq-pricing-3 { grid-template-columns: repeat(3, 1fr); max-width: none; }
 .hq-footer-grid { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1.3fr; gap: 30px; align-items: start; }
 .hq-footer-grid > div { display: grid; gap: 9px; }
-.hq-footer-grid b { color: var(--text); font-size: 13.5px; margin-bottom: 4px; }
+.hq-footer-grid > div > b { color: var(--text); font-size: 13.5px; margin-bottom: 4px; }
 
 @media (max-width: 1020px) {
   .hq-problem, .hq-walk, .hq-free { grid-template-columns: 1fr; gap: 32px; }
@@ -679,3 +679,29 @@
 .pb-req > svg { width: 16px; color: var(--muted); margin-top: 2px; }
 .pb-req small { display: block; color: var(--muted); font-size: 12.5px; }
 .pb-req p { margin: 6px 0 0; white-space: pre-wrap; color: var(--soft); font-size: 13.5px; line-height: 1.5; }
+
+/* ── Homepage alignment fixes ── */
+/* Footer: the grid must win over the older flex rule, and columns align to the top. */
+.hq-footer .hq-footer-grid { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1.3fr; gap: 32px; align-items: start; }
+.hq-footer .hq-footer-grid > div { display: grid; gap: 10px; align-content: start; }
+.hq-footer .hq-footer-grid > div > b { color: var(--text); font-size: 13.5px; line-height: 1.4; margin-bottom: 4px; }
+.hq-footer .hq-footer-grid p { margin: 0; }
+.hq-foot-trust { display: inline-flex; align-items: center; gap: 8px; }
+.hq-foot-trust svg { width: 14px; height: 14px; flex: none; color: var(--mint); }
+.hq-footer .hq-footer-base { display: block; margin-top: 36px; padding-top: 22px; border-top: 1px solid var(--line); font-size: 12.5px; }
+@media (max-width: 1020px) { .hq-footer .hq-footer-grid { grid-template-columns: 1fr 1fr; } .hq-footer .hq-footer-grid > div:first-child { grid-column: 1 / -1; } }
+@media (max-width: 560px) { .hq-footer .hq-footer-grid { grid-template-columns: 1fr 1fr; row-gap: 28px; } .hq-footer .hq-footer-grid > div:last-child { grid-column: 1 / -1; } }
+/* "How it works": steps fade in place instead of shifting sideways. */
+.hq-walk-step, .hq-walk-step.on { transform: none; }
+/* Big numbers in stat cards keep the number style (the label rule targets spans too). */
+.hq-stat b span { font: inherit; color: inherit; letter-spacing: inherit; display: inline; }
+/* Pricing: list items keep a fixed rhythm, and taglines reserve two lines so prices line up. */
+.hq-plan ul { align-content: start; }
+.hq-plan > p { min-height: 2.9em; }
+/* CTA with its note underneath, left-aligned. */
+.hq-cta-stack { display: grid; gap: 10px; justify-items: start; }
+/* The globe may bleed off the edge visually, but must never widen the page. */
+.hq { overflow-x: clip; }
+/* The lead desk's global "main" padding must not leak into the homepage: sections run
+   full-bleed and line up with the header and footer at every width. */
+.hq main.hq-land-main { padding: 0; max-width: none; margin: 0; }

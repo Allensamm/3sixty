@@ -102,12 +102,14 @@ export default function Globe() {
       const io = new IntersectionObserver(([e]) => (visible = e.isIntersecting));
       io.observe(el);
 
-      const clock = new THREE.Clock();
+      const timer = new THREE.Timer();
+      timer.connect(document); // pauses timing while the tab is hidden
       let raf = 0;
       const frame = () => {
         raf = requestAnimationFrame(frame);
         if (!visible) return;
-        const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+        timer.update();
+        const dt = Math.min(timer.getDelta(), 0.05), t = timer.getElapsed();
         world.rotation.y += dt * 0.07;
         world.rotation.x += (0.32 + my - world.rotation.x) * 0.03;
         world.position.x += (mx * 0.4 - world.position.x) * 0.03;
@@ -132,6 +134,7 @@ export default function Globe() {
 
       cleanup = () => {
         cancelAnimationFrame(raf);
+        timer.dispose();
         ro.disconnect();
         io.disconnect();
         window.removeEventListener("pointermove", onMove);
