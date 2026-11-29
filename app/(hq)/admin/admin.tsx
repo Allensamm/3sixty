@@ -57,7 +57,8 @@ export default function AdminApp({ me, initialTab }: { me: Me; initialTab?: stri
         <nav>
           {tabs.map((t) => <button key={t.id} className={tab === t.id ? "on" : ""} onClick={() => go(t.id)}><t.icon />{t.label}</button>)}
           {me.admin && <a href="/jobs?view=payments"><CreditCard />Payments</a>}
-          {me.admin && <a href="/gigs"><BriefcaseBusiness />Gig desk</a>}
+          {me.admin && <a href="/desk"><BriefcaseBusiness />Lead desk</a>}
+          <a href="/gigs"><BriefcaseBusiness />Gig Desk</a>
           <a href="/jobs"><ArrowRight />Job seeker app</a>
         </nav>
         <div className="ad-me"><b>{me.name}</b><span>{me.email}</span><span className="hq-chip mint" style={{ justifySelf: "start" }}><ShieldCheck style={{ width: 12 }} />{me.admin ? "Admin" : "Reviewer"}</span></div>

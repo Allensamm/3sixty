@@ -10,6 +10,7 @@ import { readable } from "@/lib/hq/cv-text";
 import { intake, IntakeError, safeName } from "@/lib/hq/cv-intake";
 import { cancelReview, claim, deliver, deliverStudio, isReviewer, listReviews, queue, renderCv, REVIEW_HOURS, ReviewError, reviewFile, saveDraft, studio, submitReview, version } from "@/lib/hq/reviews";
 import { overview, recentLogins, userDetail, users } from "@/lib/hq/admin";
+import { elsewhere, searchGigs, termsFrom } from "@/lib/hq/gigs";
 import { discover, discoveryStats } from "@/lib/hq/discovery";
 import { mailEnabled } from "@/lib/hq/mail";
 import { heuristicProfile, templateResume } from "@/lib/hq/profile";
@@ -163,6 +164,20 @@ async function GETroute(req: Request, path: string[], db: Database) {
     const [f] = await db`SELECT encode(cv_file,'base64') AS b64,cv_mime,cv_name FROM hq_profiles WHERE user_id=${user.id}`;
     if (!f?.b64) throw new HttpError(404, "No CV file stored");
     return download(Buffer.from(f.b64, "base64"), f.cv_name, f.cv_mime);
+  }
+  if (route === "gigs/me") {
+    const [g] = await db`SELECT mode,cv_name,doc,saved_query,updated FROM hq_gig_profiles WHERE user_id=${user.id}`;
+    const [p] = await db`SELECT cv_name,doc,updated FROM hq_profiles WHERE user_id=${user.id}`;
+    const brief = (d: Profile | null, name: string | null, updated: number | null) =>
+      d ? { name, updated, headline: d.headline, titles: (d.targetTitles ?? []).slice(0, 4), skills: (d.skills ?? []).slice(0, 12) } : null;
+    return json({
+      user: { name: user.name, email: user.email },
+      mode: g?.mode === "own" && g?.doc ? "own" : "jobs",
+      jobsCv: brief(p?.doc ?? null, p?.cv_name ?? null, p?.updated ?? null),
+      gigCv: brief(g?.doc ?? null, g?.cv_name ?? null, g?.updated ?? null),
+      saved_query: g?.saved_query ?? "",
+      jobsAccess: trialState(user, now).active,
+    });
   }
   if (route === "reviews") return json({ reviews: await listReviews(db, user), hours: trialState(user).limits.reviewHours ?? REVIEW_HOURS });
   if (route === "payments") return json({ payments: await myPayments(db, user) });
@@ -451,6 +466,44 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     const v = await body(req);
     await claim(db, user, str(v.id, 64, 1));
     return json({ ok: true });
+  }
+  if (route === "gigs/search") {
+    const v = await body(req);
+    const q = typeof v.q === "string" ? v.q.trim().slice(0, 300) : "";
+    const hours = typeof v.hours === "number" ? v.hours : 12;
+    let terms = termsFrom(q);
+    if (v.cv === true) {
+      const [g] = await db`SELECT mode,doc FROM hq_gig_profiles WHERE user_id=${user.id}`;
+      const [p] = await db`SELECT doc FROM hq_profiles WHERE user_id=${user.id}`;
+      const d: Profile | null = g?.mode === "own" && g?.doc ? g.doc : p?.doc ?? null;
+      if (!d) throw new HttpError(409, "Add a CV first, or type what you're looking for.");
+      terms = [...new Set([...terms, ...(d.targetTitles ?? []).slice(0, 3), ...(d.skills ?? []).slice(0, 5)].map((t) => t.toLowerCase().trim()).filter((t) => t.length > 1))].slice(0, 10);
+    }
+    if (!terms.length) throw new HttpError(400, "Type what you're looking for, e.g. logo design, Webflow site, React contract.");
+    await db`INSERT INTO hq_gig_profiles(user_id,saved_query,updated) VALUES(${user.id},${q},${Date.now()})
+      ON CONFLICT (user_id) DO UPDATE SET saved_query=EXCLUDED.saved_query`;
+    const result = await searchGigs(db, terms, hours);
+    return json({ ...result, elsewhere: elsewhere(q || terms.slice(0, 2).join(" ")) });
+  }
+  if (route === "gigs/mode") {
+    const v = await body(req);
+    const mode = v.mode === "own" ? "own" : "jobs";
+    await db`INSERT INTO hq_gig_profiles(user_id,mode,updated) VALUES(${user.id},${mode},${Date.now()})
+      ON CONFLICT (user_id) DO UPDATE SET mode=EXCLUDED.mode`;
+    return json({ mode });
+  }
+  if (route === "gigs/cv") {
+    const form = await req.formData().catch(() => null);
+    const file = form?.get("file");
+    if (!form || !(file instanceof File) || !file.size) throw new HttpError(400, "Attach your CV");
+    const got = await intake(file, typeof form.get("clientText") === "string" ? String(form.get("clientText")) : "");
+    if (!readable(got.text)) throw new HttpError(422, "We couldn't read enough text from that file. Try a PDF or Word file.");
+    const profile = heuristicProfile(got.text);
+    if (!profile.targetTitles.length && profile.headline) profile.targetTitles = [profile.headline];
+    await db`INSERT INTO hq_gig_profiles(user_id,mode,cv_name,cv_text,doc,updated)
+      VALUES(${user.id},'own',${got.name},${got.text.slice(0, 100_000)},${JSON.stringify(profile)}::jsonb,${Date.now()})
+      ON CONFLICT (user_id) DO UPDATE SET mode='own',cv_name=EXCLUDED.cv_name,cv_text=EXCLUDED.cv_text,doc=EXCLUDED.doc,updated=EXCLUDED.updated`;
+    return json({ ok: true, titles: profile.targetTitles.slice(0, 4), skills: profile.skills.slice(0, 12) });
   }
   if (route === "admin/studio/save" || route === "admin/studio/deliver" || route === "admin/studio/export") {
     if (!isReviewer(user)) throw new HttpError(403, "Reviewers only");

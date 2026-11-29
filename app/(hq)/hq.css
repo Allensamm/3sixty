@@ -561,3 +561,18 @@
 .hq-nav a.hq-admin-link { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 9px; font-size: 14.5px; color: var(--mint); text-decoration: none; background: var(--mint-dim); margin: 6px 0 2px; }
 .hq-nav a.hq-admin-link svg { width: 18px; height: 18px; }
 .hq-nav a.hq-admin-link:hover { background: rgba(115, 237, 175, 0.2); }
+
+/* Gig Desk entrance in the /jobs sidebar: amber, to signal a different space */
+.hq-nav a.hq-gigs-link { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin-top: 10px; padding: 11px 12px; border-radius: 12px; text-decoration: none; color: #ffd7a8;
+  border: 1px solid rgba(255, 181, 71, .28); background: linear-gradient(135deg, rgba(255, 181, 71, .12), rgba(255, 122, 89, .06)); transition: border-color .2s, transform .2s; }
+.hq-nav a.hq-gigs-link:hover { border-color: #ffb547; transform: translateX(2px); }
+.hq-nav a.hq-gigs-link svg { width: 17px; height: 17px; color: #ffb547; }
+.hq-nav a.hq-gigs-link span { display: grid; font-size: 14px; font-weight: 600; }
+.hq-nav a.hq-gigs-link small { font-weight: 400; font-size: 11.5px; color: var(--muted); }
+
+/* Job search locked after the trial */
+.hq-locked { max-width: 640px; margin: 40px auto; display: grid; gap: 14px; text-align: center; justify-items: center; padding: 36px 28px; border-radius: 20px; border: 1px solid var(--line-2); background: radial-gradient(500px 200px at 50% 0, rgba(115, 237, 175, .08), transparent), var(--surface); }
+.hq-locked h2 { margin: 0; font-size: 26px; letter-spacing: -0.02em; line-height: 1.2; }
+.hq-locked p { margin: 0; color: var(--soft); line-height: 1.6; }
+.hq-locked small { color: var(--muted); }
+.hq-locked-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }

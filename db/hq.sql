@@ -283,3 +283,25 @@ ALTER TABLE hq_reviews ADD COLUMN IF NOT EXISTS versions jsonb NOT NULL DEFAULT 
 ALTER TABLE hq_reviews ADD COLUMN IF NOT EXISTS result_docx bytea
 ;
 ALTER TABLE hq_reviews ADD COLUMN IF NOT EXISTS result_docx_name text
+;
+
+-- Gig Desk (free for every account): an optional separate CV just for gigs, and a short-lived search cache.
+CREATE TABLE IF NOT EXISTS hq_gig_profiles (
+  user_id text PRIMARY KEY REFERENCES hq_users(id) ON DELETE CASCADE,
+  mode text NOT NULL DEFAULT 'jobs',
+  cv_name text,
+  cv_text text,
+  doc jsonb,
+  saved_query text NOT NULL DEFAULT '',
+  updated bigint NOT NULL
+)
+;
+CREATE TABLE IF NOT EXISTS hq_gig_cache (
+  key text PRIMARY KEY,
+  at bigint NOT NULL,
+  result jsonb NOT NULL
+)
+;
+ALTER TABLE hq_gig_profiles ENABLE ROW LEVEL SECURITY
+;
+ALTER TABLE hq_gig_cache ENABLE ROW LEVEL SECURITY

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity as ActivityIcon, ArrowRight, Bell, Bookmark, Bot, BriefcaseBusiness, Check, CheckCircle2,
   ClipboardCheck, Clock, CreditCard, Download, ExternalLink, ShieldCheck, UserCheck, FileText, Globe2, Home, LoaderCircle, LogOut, MapPin, Megaphone, Menu,
-  Plus, Printer, Radar, RefreshCw, ScanSearch, Search, Send, Sparkles, Target, Trash2, Upload, X, Zap,
+  Plus, Printer, RefreshCw, ScanSearch, Search, Send, Sparkles, Target, Trash2, Upload, X, Zap,
 } from "lucide-react";
 import type { Activity, Application, Match, Profile, ResumeDoc, Signal } from "@/lib/hq/types";
 import { ACCEPT } from "@/lib/hq/file-guard";
@@ -167,6 +167,7 @@ export default function Workspace({ initial }: { initial: Initial }) {
       </div>
     );
   const t = me.trial;
+  const locked = !t.active && !t.paid && !me.user.admin && !me.user.reviewer;
   return (
     <div className="hq-app">
       <aside className={"hq-side" + (menu ? " open" : "")}>
@@ -196,7 +197,7 @@ export default function Workspace({ initial }: { initial: Initial }) {
               <CreditCard />Payments{me.counts.payments_pending > 0 && <span className="count">{me.counts.payments_pending}</span>}
             </button>
           )}
-          {me.user.admin && <button onClick={() => (location.href = "/gigs")}><Radar />Gigs desk</button>}
+          <a className="hq-gigs-link" href="/gigs"><Megaphone /><span>Gig Desk<small>Free freelance gigs · last 12h</small></span><ArrowRight /></a>
         </nav>
         <div className="hq-side-foot">
           {t.paid ? (
@@ -239,6 +240,8 @@ export default function Workspace({ initial }: { initial: Initial }) {
           </div>
         </header>
         <div className="hq-content">
+          {/* After the trial, the job search needs a plan. Plan & billing (and the free Gig Desk) stay open. */}
+          {locked && !["billing", "queue", "payments"].includes(view) ? <Locked me={me} go={go} /> : <>
           {view === "today" && <Today me={me} activity={activity} go={go} follow={follow} refresh={refresh} say={say} running={running} />}
           {view === "matches" && <Matches me={me} openRole={openRole} setOpenRole={setOpenRole} go={go} say={say} refresh={refresh} setResumeId={setResumeId} />}
           {view === "applications" && <Applications say={say} go={go} />}
@@ -249,6 +252,7 @@ export default function Workspace({ initial }: { initial: Initial }) {
           {view === "billing" && <Billing me={me} say={say} autoPlan={initial.plan} />}
           {view === "queue" && me.user.reviewer && <ReviewQueue say={say} refresh={refresh} />}
           {view === "payments" && me.user.admin && <PaymentsAdmin say={say} refresh={refresh} />}
+          </>}
         </div>
       </div>
       {toast && <div className="hq-toast" role="status"><CheckCircle2 />{toast}</div>}
@@ -257,6 +261,22 @@ export default function Workspace({ initial }: { initial: Initial }) {
 }
 
 type Common = { me: Me; say: (m: string) => void; refresh: () => Promise<Me>; go: (v: View, extra?: Record<string, string>) => void };
+
+/** Shown in place of the job search once the free trial has ended and no plan is active. */
+function Locked({ me, go }: { me: Me; go: Common["go"] }) {
+  return (
+    <div className="hq-locked">
+      <span className="hq-kicker">Your free trial has ended</span>
+      <h2>Your agent is paused, with {fmt(me.counts.waiting)} matched roles waiting.</h2>
+      <p>Pick a plan to switch your job search back on: daily matches, autopilot applications and expert CV reviews. Everything you’ve built so far is saved.</p>
+      <div className="hq-locked-actions">
+        <button className="hq-btn go lg" onClick={() => go("billing")}>See plans <ArrowRight /></button>
+        <a className="hq-btn lg" href="/gigs"><Megaphone /> Use the Gig Desk, free</a>
+      </div>
+      <small>The Gig Desk stays free for every member: freelance gigs posted in the last 12 hours.</small>
+    </div>
+  );
+}
 
 /* ── Today ─────────────────────────────────────────────────────────────── */
 const ACT_ICON: Record<string, typeof Home> = {
