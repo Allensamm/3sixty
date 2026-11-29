@@ -12,11 +12,13 @@ import { benefits, cancelReview, claim, deliver, deliverNote, deliverStudio, req
 import { overview, recentLogins, userDetail, users } from "@/lib/hq/admin";
 import { elsewhere, searchGigs, termsFrom } from "@/lib/hq/gigs";
 import { checkCv } from "@/lib/hq/cv-check";
+import { clientIp, isBanned, lockdown, logEvent, overLimit, securityOverview, setLockdown } from "@/lib/hq/security";
+import { createVerifyToken, useVerifyToken, wantsElevation } from "@/lib/hq/auth";
 import { fullPosting } from "@/lib/hq/job-posting";
 import { unzipEntry } from "@/lib/hq/cv-text";
 import { zipEntries } from "@/lib/hq/file-guard";
 import { discover, discoveryStats } from "@/lib/hq/discovery";
-import { mailEnabled } from "@/lib/hq/mail";
+import { mailEnabled, sendMail } from "@/lib/hq/mail";
 import { heuristicProfile, templateResume } from "@/lib/hq/profile";
 import { scanSignals } from "@/lib/hq/signals";
 import type { Profile, Role, User } from "@/lib/hq/types";
@@ -83,12 +85,17 @@ async function GETroute(req: Request, path: string[], db: Database) {
   const url = new URL(req.url),
     route = path.join("/");
   if (route === "cron") {
-    if (!isCron(req)) throw new HttpError(401, "Unauthorized");
+    if (!isCron(req)) { await logEvent(db, clientIp(req), null, "bad_cron", "cron called without the secret"); throw new HttpError(401, "Unauthorized"); }
+    if ((await lockdown(db)).on) return json({ locked: true });
     const result = await runAll(db);
     const signals = await scanSignals(db);
     return json({ ...result, signals });
   }
   if (route === "public-stats") return json(await discoveryStats(db));
+  if (route === "auth/verify") {
+    const ok = await useVerifyToken(db, url.searchParams.get("token") || "");
+    return Response.redirect(new URL(ok ? "/jobs?verified=1" : "/jobs?verified=0", url.origin), 303);
+  }
 
   const user = await need(db);
   const now = Date.now();
@@ -122,6 +129,7 @@ async function GETroute(req: Request, path: string[], db: Database) {
       counts: c,
       world: await discoveryStats(db),
       features: { ai: aiEnabled(), mail: mailEnabled(), billing: paymentsEnabled() },
+      verify: { verified: user.email_verified > 0, needed: wantsElevation(user) },
     });
   }
   if (route === "matches") {
@@ -212,6 +220,10 @@ async function GETroute(req: Request, path: string[], db: Database) {
     if (!isReviewer(user)) throw new HttpError(403, "Reviewers only");
     return json({ draft: await version(db, url.searchParams.get("id") || "", Math.max(0, Math.min(30, Number(url.searchParams.get("i")) || 0))) });
   }
+  if (route === "admin/security") {
+    if (!isAdmin(user)) throw new HttpError(403, "Admins only");
+    return json(await securityOverview(db));
+  }
   if (route.startsWith("admin/crm/")) {
     if (!isAdmin(user)) throw new HttpError(403, "Admins only");
     if (route === "admin/crm/overview") return json(await overview(db));
@@ -233,8 +245,8 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     url = new URL(req.url);
   if (route === "cron") return GETroute(req, path, db);
   const origin = req.headers.get("origin");
-  if (origin && origin !== url.origin) throw new HttpError(403, "Cross-origin request rejected");
-  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim().slice(0, 64);
+  const ip = clientIp(req);
+  if (origin && origin !== url.origin) { await logEvent(db, ip, null, "bad_origin", `${route} from ${origin.slice(0, 100)}`); throw new HttpError(403, "Cross-origin request rejected"); }
 
   if (route === "auth/signup") {
     const v = await body(req);
@@ -260,6 +272,10 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     await activity(db, id, "system", `Welcome to 3sixty, ${name.split(" ")[0]}`,
       `Your ${TRIAL_DAYS}-day trial has started. Upload your CV and 3sixty starts hunting across the market.`, "/jobs?view=profile");
     await createSession(db, id, "signup");
+    if (mailEnabled()) {
+      const token = await createVerifyToken(db, id);
+      await sendMail({ to: email, subject: "Confirm your email for 3sixty", text: `Hi ${name.split(" ")[0]},\n\nConfirm this is your email address:\n${url.origin}/api/hq/auth/verify?token=${token}\n\nThe link works for 24 hours. If you didn't sign up for 3sixty, ignore this email.\n\n— 3sixty` }).catch(() => {});
+    }
     return json({ ok: true });
   }
   if (route === "auth/login") {
@@ -283,6 +299,52 @@ async function POSTroute(req: Request, path: string[], db: Database) {
   }
 
   const user = await need(db);
+  // Per-user limits on anything costly (outside APIs, file processing, AI, payments).
+  const limit = async (name: string, max: number, minutes: number) => {
+    if (await overLimit(db, `${name}|${user.id}`, max, minutes * 60_000)) {
+      await logEvent(db, ip, user.id, "rate_limited", name);
+      throw new HttpError(429, "You're doing that too often. Please wait a few minutes and try again.");
+    }
+  };
+  const LIMITS: Record<string, [number, number]> = {
+    "gigs/search": [30, 10], "jobs/check": [30, 10], "agent/run": [12, 10], cv: [10, 60], "gigs/cv": [10, 60], "cover-letter": [10, 60],
+    review: [10, 60], "billing/pay": [10, 60], resume: [20, 60], apply: [60, 60], "signals/scan": [10, 60], "auth/verify/send": [3, 60],
+  };
+  if (LIMITS[route]) await limit(route, ...LIMITS[route]);
+  if (route === "auth/verify/send") {
+    if (user.email_verified > 0) return json({ ok: true, verified: true });
+    if (!mailEnabled()) throw new HttpError(503, "Email isn't set up yet, so verification links can't be sent.");
+    const token = await createVerifyToken(db, user.id);
+    await sendMail({ to: user.email, subject: "Confirm your email for 3sixty", text: `Confirm this is your email address:\n${url.origin}/api/hq/auth/verify?token=${token}\n\nThe link works for 24 hours.\n\n— 3sixty` });
+    return json({ ok: true });
+  }
+  // ── Admin security controls ──
+  if (route.startsWith("admin/security/")) {
+    if (!isAdmin(user)) throw new HttpError(403, "Admins only");
+    const v = await body(req);
+    if (route === "admin/security/lockdown") {
+      const on = v.on === true;
+      await setLockdown(db, on, user.email, typeof v.reason === "string" ? v.reason.slice(0, 200) : "");
+      await logEvent(db, ip, user.id, "lockdown", on ? "Lockdown ON" : "Lockdown OFF");
+      return json({ on });
+    }
+    if (route === "admin/security/signout-all") {
+      const out = await db`DELETE FROM hq_sessions WHERE user_id<>${user.id} RETURNING user_id`;
+      await logEvent(db, ip, user.id, "admin_action", `Signed out ${out.length} sessions`);
+      return json({ signedOut: out.length });
+    }
+    if (route === "admin/security/unban") {
+      await db`DELETE FROM hq_bans WHERE ip=${str(v.ip, 64, 1)}`;
+      await logEvent(db, ip, user.id, "admin_action", `Unbanned ${v.ip}`);
+      return json({ ok: true });
+    }
+    if (route === "admin/security/ban") {
+      await db`INSERT INTO hq_bans(ip,until,reason,at) VALUES(${str(v.ip, 64, 1)},${Date.now() + 7 * 86_400_000},${"Banned by " + user.email},${Date.now()})
+        ON CONFLICT(ip) DO UPDATE SET until=EXCLUDED.until, reason=EXCLUDED.reason`;
+      await logEvent(db, ip, user.id, "admin_action", `Banned ${v.ip}`);
+      return json({ ok: true });
+    }
+  }
   if (route === "cv") {
     const form = await req.formData().catch(() => null);
     if (!form) throw new HttpError(400, "Send the CV as a file or pasted text");
@@ -614,11 +676,31 @@ async function POSTroute(req: Request, path: string[], db: Database) {
   throw new HttpError(404, "Unknown endpoint");
 }
 
+// Routes that stay open during a lockdown, so admins can sign in and lift it.
+const LOCKDOWN_OPEN = new Set(["me", "auth/login", "auth/logout", "auth/verify"]);
 async function handle(req: Request, ctx: { params: Promise<{ path: string[] }> }, fn: typeof GETroute) {
+  const db = getDatabase();
+  const ip = clientIp(req);
+  const path = (await ctx.params).path;
+  const route = path.join("/");
   try {
-    return await fn(req, (await ctx.params).path, getDatabase());
+    if (await isBanned(db, ip)) return json({ error: "Access from your network is temporarily blocked." }, 403);
+    // Size limits before anything reads the body: files up to 8 MB, everything else 1 MB.
+    if (req.method === "POST") {
+      const len = Number(req.headers.get("content-length") || 0);
+      const max = /multipart\/form-data/.test(req.headers.get("content-type") || "") ? 8 * 1024 * 1024 : 1024 * 1024;
+      if (len > max) { await logEvent(db, ip, null, "too_large", `${route}: ${len} bytes`); return json({ error: "That request is too large." }, 413); }
+    }
+    const lock = await lockdown(db);
+    if (lock.on && !LOCKDOWN_OPEN.has(route) && !route.startsWith("admin/")) {
+      return json({ error: "3sixty is temporarily paused for maintenance. Please check back shortly." }, 503);
+    }
+    return await fn(req, path, db);
   } catch (e) {
-    if (e instanceof HttpError || e instanceof IntakeError || e instanceof ReviewError || e instanceof PaymentError) return json({ error: e.message }, e.status);
+    if (e instanceof HttpError || e instanceof IntakeError || e instanceof ReviewError || e instanceof PaymentError) {
+      if (e.status === 403 && route.startsWith("admin")) await logEvent(db, ip, null, "forbidden", route);
+      return json({ error: e.message }, e.status);
+    }
     console.error("3sixty API error", e);
     return json({ error: "Something went wrong on our side. Please try again." }, 500);
   }

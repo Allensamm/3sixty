@@ -59,7 +59,7 @@ export function chatGPTSignOutPath(returnTo = "/"): string {
 }
 
 function safeRelativeReturnPath(value: string): string {
-  if (!value.startsWith("/") || value.startsWith("//")) return "/";
+  if (!/^\/(?![/\\])[^\s\\]*$/.test(value)) return "/";
 
   let url: URL;
   try {

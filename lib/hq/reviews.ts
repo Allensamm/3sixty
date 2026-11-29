@@ -46,7 +46,7 @@ const FIELDS = "id,kind,role_id,link,status,target_role,notes,cv_name,submitted,
 export function isReviewer(user: User | null) {
   if (!user) return false;
   const list = (process.env.REVIEWER_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-  return isAdmin(user) || list.includes(user.email.toLowerCase());
+  return isAdmin(user) || (user.email_verified > 0 && list.includes(user.email.toLowerCase()));
 }
 const reviewerEmails = () =>
   [...new Set([process.env.ADMIN_EMAILS, process.env.REVIEWER_EMAILS].join(",").split(",").map((e) => e.trim()).filter(Boolean))];

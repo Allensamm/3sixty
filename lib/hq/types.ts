@@ -12,6 +12,7 @@ export type User = {
   last_seen: number;
   last_login: number;
   logins: number;
+  email_verified: number;
   stripe_customer: string | null;
   autopilot: boolean;
   autopilot_min: number;

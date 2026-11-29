@@ -8,7 +8,7 @@ import { Wordmark } from "../brand";
 import { ago, api, device, fmt, money, until } from "./api";
 
 type Me = { name: string; email: string; admin: boolean };
-type Tab = "overview" | "users" | "logins" | "reviews";
+type Tab = "overview" | "users" | "logins" | "reviews" | "security";
 type Overview = {
   counts: Record<string, number>;
   mrr: number;
@@ -42,7 +42,7 @@ const online = (t: number, now: number) => now - t < 5 * 60_000;
 
 export default function AdminApp({ me, initialTab }: { me: Me; initialTab?: string }) {
   const tabs: { id: Tab; label: string; icon: typeof Users }[] = me.admin
-    ? [{ id: "overview", label: "Overview", icon: BarChart3 }, { id: "users", label: "Users", icon: Users }, { id: "logins", label: "Sign-ins", icon: LogIn }, { id: "reviews", label: "CV reviews", icon: ClipboardCheck }]
+    ? [{ id: "overview", label: "Overview", icon: BarChart3 }, { id: "users", label: "Users", icon: Users }, { id: "logins", label: "Sign-ins", icon: LogIn }, { id: "reviews", label: "CV reviews", icon: ClipboardCheck }, { id: "security", label: "Security", icon: ShieldCheck }]
     : [{ id: "reviews", label: "CV reviews", icon: ClipboardCheck }];
   const [tab, setTab] = useState<Tab>(tabs.some((t) => t.id === initialTab) ? (initialTab as Tab) : tabs[0].id);
   const [openUser, setOpenUser] = useState<string | null>(null);
@@ -68,6 +68,7 @@ export default function AdminApp({ me, initialTab }: { me: Me; initialTab?: stri
         {tab === "users" && <UsersTab now={now} openUser={setOpenUser} />}
         {tab === "logins" && <LoginsTab now={now} openUser={setOpenUser} />}
         {tab === "reviews" && <ReviewsTab now={now} />}
+        {tab === "security" && <SecurityTab now={now} />}
       </main>
       {openUser && <UserDrawer id={openUser} now={now} close={() => setOpenUser(null)} />}
     </div>
@@ -216,6 +217,72 @@ function LoginsTab({ now, openUser }: { now: number; openUser: (id: string) => v
             </button>
           );
         }) : <p className="ad-empty">No sign-ins recorded yet. Sign-ins are logged from today onward.</p>}
+      </section>
+    </>
+  );
+}
+
+type SecData = {
+  lockdown: { on: boolean; reason: string }; envLock: boolean; sessions: number;
+  events: { at: number; ip: string; kind: string; detail: string; user_id: string | null }[];
+  top: { ip: string; n: number; last: number }[];
+  banned: { ip: string; until: number; reason: string; at: number }[];
+};
+const EVENT_LABEL: Record<string, string> = { forbidden: "Admin access refused", bad_origin: "Cross-site request blocked", rate_limited: "Rate limit hit", bad_webhook: "Forged payment webhook", bad_cron: "Scheduled job without secret", too_large: "Oversized request", banned_hit: "Banned address", lockdown: "Lockdown changed", admin_action: "Admin action" };
+
+function SecurityTab({ now }: { now: number }) {
+  const [d, setD] = useState<SecData | null>(null);
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
+  const load = useCallback(async () => setD(await api<SecData>("admin/security")), []);
+  useEffect(() => { void load(); const t = setInterval(load, 30_000); return () => clearInterval(t); }, [load]);
+  async function act(path: string, body: unknown, confirmText?: string) {
+    if (confirmText && !confirm(confirmText)) return;
+    setBusy(path);
+    try { const r = await api<Record<string, unknown>>(path, { json: body }); setMsg(path.endsWith("signout-all") ? `Signed out ${r.signedOut} sessions.` : "Done."); await load(); }
+    catch (e) { setMsg(e instanceof Error ? e.message : "Failed"); } finally { setBusy(""); }
+  }
+  if (!d) return <div className="ad-loading"><LoaderCircle className="hq-spin" /> Loading security…</div>;
+  const recent = d.events.filter((e) => now - e.at < 86_400_000 && e.kind !== "admin_action").length;
+  return (
+    <>
+      <Head title="Security" sub="Automatic defences, live. Suspicious addresses are banned for 24 hours after 25 incidents in 10 minutes." onRefresh={load} busy={!!busy} />
+      <div className="ad-kpis">
+        <div className={"ad-kpi" + (d.lockdown.on ? " alert" : "")}><span><ShieldCheck />Status</span><b>{d.lockdown.on ? "LOCKED DOWN" : "Normal"}</b><small>{d.lockdown.on ? d.lockdown.reason || "Paused by an admin" : "All services running"}</small></div>
+        <div className="ad-kpi"><span><Activity />Incidents (24h)</span><b>{fmt(recent)}</b><small>{d.top.length} addresses involved</small></div>
+        <div className="ad-kpi"><span><X />Banned addresses</span><b>{fmt(d.banned.length)}</b><small>{fmt(d.sessions)} active sessions</small></div>
+      </div>
+      <section className="ad-card">
+        <div className="ad-card-head"><h2>Emergency controls</h2></div>
+        <p className="ad-muted" style={{ margin: 0, fontSize: 14 }}>Lockdown pauses everything customers can do (searches, sweeps, uploads, payments, scheduled jobs and every outside API call) and shows a maintenance message. Nothing is deleted, and you can still sign in here to lift it. For a total cut-off even if the database is compromised, set <code>LOCKDOWN=1</code> in Vercel and redeploy.</p>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+          {d.envLock ? <span className="hq-chip coral">Locked by the LOCKDOWN environment variable</span>
+            : d.lockdown.on ? <button className="hq-btn go" disabled={!!busy} onClick={() => act("admin/security/lockdown", { on: false })}>Lift lockdown</button>
+              : <button className="hq-btn" style={{ borderColor: "var(--coral)", color: "var(--coral)" }} disabled={!!busy} onClick={() => { const reason = prompt("Reason for lockdown (shown to admins only)") ?? ""; void act("admin/security/lockdown", { on: true, reason }, "Pause 3sixty for every customer now?"); }}>Lock down 3sixty</button>}
+          <button className="hq-btn" disabled={!!busy} onClick={() => act("admin/security/signout-all", {}, "Sign out every user except you? Use this if you suspect stolen sessions.")}>Sign everyone out</button>
+        </div>
+        {msg && <p className="ad-muted" style={{ margin: "8px 0 0" }}>{msg}</p>}
+      </section>
+      <div className="ad-grid2">
+        <section className="ad-card">
+          <div className="ad-card-head"><h2>Most active suspicious addresses (24h)</h2></div>
+          {d.top.length ? d.top.map((t) => (
+            <div key={t.ip} className="ad-line"><code>{t.ip || "unknown"}</code><span>{t.n} incidents · last {ago(t.last)} ago</span>
+              {d.banned.some((b) => b.ip === t.ip) ? <span className="hq-chip coral">banned</span> : <button className="hq-btn ghost sm" onClick={() => act("admin/security/ban", { ip: t.ip }, `Ban ${t.ip} for 7 days?`)}>Ban</button>}</div>
+          )) : <p className="ad-empty">No suspicious activity in the last 24 hours.</p>}
+        </section>
+        <section className="ad-card">
+          <div className="ad-card-head"><h2>Banned addresses</h2></div>
+          {d.banned.length ? d.banned.map((b) => (
+            <div key={b.ip} className="ad-line"><code>{b.ip}</code><span>{b.reason} · until {new Date(b.until).toLocaleString()}</span><button className="hq-btn ghost sm" onClick={() => act("admin/security/unban", { ip: b.ip })}>Unban</button></div>
+          )) : <p className="ad-empty">No addresses are banned.</p>}
+        </section>
+      </div>
+      <section className="ad-card">
+        <div className="ad-card-head"><h2>Security events</h2></div>
+        {d.events.length ? d.events.map((e, i) => (
+          <div key={i} className="ad-line"><span className={"hq-chip " + (e.kind === "admin_action" || e.kind === "lockdown" ? "" : "coral")}>{EVENT_LABEL[e.kind] ?? e.kind}</span><span>{e.detail} · <code>{e.ip || "?"}</code></span><time>{ago(e.at)} ago</time></div>
+        )) : <p className="ad-empty">No events yet.</p>}
       </section>
     </>
   );

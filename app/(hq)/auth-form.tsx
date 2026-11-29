@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { safePath } from "@/lib/hq/safe-path";
 import { useState } from "react";
 import { ArrowRight, Check, LoaderCircle } from "lucide-react";
 
@@ -20,7 +21,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
       const out = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) throw new Error(out.error || "Something went wrong. Please try again.");
       const next = new URLSearchParams(location.search).get("next");
-      location.href = next && next.startsWith("/") && !next.startsWith("//") ? next : mode === "signup" ? "/jobs?welcome=1" : "/jobs";
+      location.href = safePath(next, mode === "signup" ? "/jobs?welcome=1" : "/jobs");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
       setBusy(false);

@@ -344,3 +344,47 @@ ALTER TABLE hq_reviews ALTER COLUMN cv_file DROP NOT NULL
 ALTER TABLE hq_reviews ALTER COLUMN cv_name DROP NOT NULL
 ;
 ALTER TABLE hq_reviews ALTER COLUMN cv_mime DROP NOT NULL
+;
+
+-- Security: event log, automatic IP bans, app settings (lockdown), and email verification.
+CREATE TABLE IF NOT EXISTS hq_security_events (
+  id text PRIMARY KEY,
+  at bigint NOT NULL,
+  ip text NOT NULL DEFAULT '',
+  user_id text,
+  kind text NOT NULL,
+  detail text NOT NULL DEFAULT ''
+)
+;
+CREATE INDEX IF NOT EXISTS hq_security_events_ip ON hq_security_events(ip, at DESC)
+;
+CREATE INDEX IF NOT EXISTS hq_security_events_at ON hq_security_events(at DESC)
+;
+CREATE TABLE IF NOT EXISTS hq_bans (
+  ip text PRIMARY KEY,
+  until bigint NOT NULL,
+  reason text NOT NULL DEFAULT '',
+  at bigint NOT NULL
+)
+;
+CREATE TABLE IF NOT EXISTS hq_settings (
+  key text PRIMARY KEY,
+  value jsonb NOT NULL,
+  updated bigint NOT NULL
+)
+;
+ALTER TABLE hq_users ADD COLUMN IF NOT EXISTS email_verified bigint NOT NULL DEFAULT 0
+;
+CREATE TABLE IF NOT EXISTS hq_verify (
+  token_hash text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES hq_users(id) ON DELETE CASCADE,
+  expires bigint NOT NULL
+)
+;
+ALTER TABLE hq_security_events ENABLE ROW LEVEL SECURITY
+;
+ALTER TABLE hq_bans ENABLE ROW LEVEL SECURITY
+;
+ALTER TABLE hq_settings ENABLE ROW LEVEL SECURITY
+;
+ALTER TABLE hq_verify ENABLE ROW LEVEL SECURITY

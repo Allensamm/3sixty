@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { getDatabase } from "@/db/postgres";
 import { settle } from "@/lib/hq/payments";
+import { clientIp, logEvent } from "@/lib/hq/security";
 
 // Flutterwave sends the customer back here after checkout (GET), and calls the
 // same URL as its webhook (POST). Both only trust Flutterwave's verify API.
@@ -42,7 +43,10 @@ const same = (a: string, b: string) => {
 
 export async function POST(req: Request) {
   const hash = (process.env.FLW_SECRET_HASH || "").trim();
-  if (!hash || !same(req.headers.get("verif-hash") || "", hash)) return new Response("unauthorized", { status: 401 });
+  if (!hash || !same(req.headers.get("verif-hash") || "", hash)) {
+    await logEvent(getDatabase(), clientIp(req), null, "bad_webhook", "Flutterwave webhook without a valid signature");
+    return new Response("unauthorized", { status: 401 });
+  }
   const event = (await req.json().catch(() => null)) as { event?: string; data?: { id?: number } } | null;
   if (!event?.data?.id || (event.event && event.event !== "charge.completed")) return new Response("ok");
   try {

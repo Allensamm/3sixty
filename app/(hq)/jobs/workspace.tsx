@@ -25,6 +25,7 @@ type Me = {
   counts: { delivered: number; waiting: number; today: number; strong: number; applications: number; interviews: number; unread: number; signals: number; resumes: number; reviews_open: number; queue: number; payments_pending: number };
   world: { live_boards: number; boards: number; open_roles: number; new_today: number; last_check: number | null };
   features: { ai: boolean; mail: boolean; billing: boolean };
+  verify?: { verified: boolean; needed: boolean };
   cover: { name: string } | null;
   ready: boolean;
   daily: number;
@@ -245,6 +246,12 @@ export default function Workspace({ initial }: { initial: Initial }) {
           </div>
         </header>
         <div className="hq-content">
+          {me.verify?.needed && (
+            <div className="hq-note" style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", borderColor: "rgba(246,200,95,.45)" }}>
+              <span><b>Confirm your email to unlock your admin tools.</b> Admin and reviewer access only switches on once we know this inbox is yours.</span>
+              <button className="hq-btn sm" onClick={async () => { try { await api("auth/verify/send", { json: {} }); say("Check your inbox for the confirmation link."); } catch (e) { say(e instanceof Error ? e.message : "Couldn't send the link"); } }}>Send confirmation link</button>
+            </div>
+          )}
           {/* After the trial, the job search needs a plan. Plan & billing (and the free Gig Desk) stay open. */}
           {locked && !["billing", "queue", "payments"].includes(view) ? <Locked me={me} go={go} /> : <>
           {view === "today" && <Today me={me} activity={activity} go={go} follow={follow} refresh={refresh} say={say} running={running} />}

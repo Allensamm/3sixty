@@ -67,14 +67,36 @@ export async function currentUser(db: Database): Promise<User | null> {
   return (rows[0] as User) ?? null;
 }
 
+/** Listed in ADMIN_EMAILS *and* has proven they own that inbox. Without the second part,
+ *  anyone could sign up with an admin's address before they do and inherit admin access. */
 export function isAdmin(user: User | null) {
-  if (!user) return false;
+  if (!user || !(user.email_verified > 0)) return false;
   const admins = (process.env.ADMIN_EMAILS || "")
     .split(",")
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
   return admins.includes(user.email.toLowerCase());
 }
+/** Email ownership: a one-time link, valid for 24 hours, stored only as a hash. */
+export async function createVerifyToken(db: Database, userId: string) {
+  const token = randomBytes(32).toString("base64url");
+  await db`DELETE FROM hq_verify WHERE user_id=${userId} OR expires<${Date.now()}`;
+  await db`INSERT INTO hq_verify(token_hash,user_id,expires) VALUES(${tokenHash(token)},${userId},${Date.now() + day})`;
+  return token;
+}
+export async function useVerifyToken(db: Database, token: string) {
+  if (!/^[A-Za-z0-9_-]{30,60}$/.test(token)) return null;
+  const [r] = await db`DELETE FROM hq_verify WHERE token_hash=${tokenHash(token)} RETURNING user_id,expires`;
+  if (!r || Number(r.expires) < Date.now()) return null;
+  await db`UPDATE hq_users SET email_verified=${Date.now()} WHERE id=${r.user_id}`;
+  return r.user_id as string;
+}
+/** Elevated emails (admins, reviewers) that still need to prove ownership. */
+export function wantsElevation(user: User) {
+  const list = [process.env.ADMIN_EMAILS, process.env.REVIEWER_EMAILS].join(",").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  return list.includes(user.email.toLowerCase()) && !(user.email_verified > 0);
+}
+
 // Scheduled jobs (Vercel Cron, GitHub Actions) authenticate with CRON_SECRET.
 export function isCron(req: Request) {
   const secret = process.env.CRON_SECRET;
