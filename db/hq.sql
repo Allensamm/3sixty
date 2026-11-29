@@ -330,3 +330,17 @@ CREATE TABLE IF NOT EXISTS hq_cv_checks (
 CREATE INDEX IF NOT EXISTS hq_cv_checks_user ON hq_cv_checks(user_id, role_id, at DESC)
 ;
 ALTER TABLE hq_cv_checks ENABLE ROW LEVEL SECURITY
+;
+
+-- Plan benefits share the review queue: kind = cv | tailor | linkedin | call | prep.
+ALTER TABLE hq_reviews ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'cv'
+;
+ALTER TABLE hq_reviews ADD COLUMN IF NOT EXISTS role_id text
+;
+ALTER TABLE hq_reviews ADD COLUMN IF NOT EXISTS link text
+;
+ALTER TABLE hq_reviews ALTER COLUMN cv_file DROP NOT NULL
+;
+ALTER TABLE hq_reviews ALTER COLUMN cv_name DROP NOT NULL
+;
+ALTER TABLE hq_reviews ALTER COLUMN cv_mime DROP NOT NULL

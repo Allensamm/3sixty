@@ -657,3 +657,25 @@
 .cc-method { margin: 0; display: flex; gap: 6px; align-items: flex-start; font-size: 12px; color: var(--muted); line-height: 1.5; }
 .cc-method svg { width: 14px; flex: none; margin-top: 2px; color: var(--sky); }
 @media (max-width: 560px) { .cc-bar summary { grid-template-columns: 1fr 44px; } .cc-bar i { display: none; } }
+
+/* Plan benefits */
+.pb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; padding: 14px 18px; }
+.pb-item { display: grid; gap: 8px; align-content: start; padding: 14px; border-radius: 13px; border: 1px solid var(--line-2); background: var(--surface-2); }
+.pb-item.spent { opacity: .65; }
+.pb-top { display: flex; gap: 8px; align-items: center; }
+.pb-top svg { width: 17px; height: 17px; color: var(--mint); }
+.pb-top b { font-size: 14px; }
+.pb-count { display: flex; align-items: baseline; gap: 8px; }
+.pb-count strong { font-size: 20px; letter-spacing: -0.02em; }
+.pb-count small, .pb-how { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.pb-bar { height: 5px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.pb-bar u { display: block; height: 100%; background: var(--mint); border-radius: 99px; }
+.pb-item .hq-btn { justify-self: start; }
+.pb-form { display: grid; gap: 10px; border-top: 1px solid var(--line); }
+.pb-locked { margin: 0; padding: 0 18px 12px; color: var(--muted); font-size: 13px; }
+.pb-reqs { display: grid; gap: 4px; padding: 6px 18px 16px; border-top: 1px solid var(--line); }
+.pb-reqs h4 { margin: 10px 0 4px; font: 500 11.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.pb-req { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.pb-req > svg { width: 16px; color: var(--muted); margin-top: 2px; }
+.pb-req small { display: block; color: var(--muted); font-size: 12.5px; }
+.pb-req p { margin: 6px 0 0; white-space: pre-wrap; color: var(--soft); font-size: 13.5px; line-height: 1.5; }

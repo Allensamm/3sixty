@@ -14,8 +14,19 @@ import type { User } from "./types";
 export const REVIEW_HOURS = 24;
 const hour = 3_600_000;
 
+export type Kind = "cv" | "tailor" | "linkedin" | "call" | "prep";
+export const KINDS: Record<Kind, { label: string; done: string }> = {
+  cv: { label: "Expert CV review", done: "Your expert-reviewed CV is ready" },
+  tailor: { label: "CV tailored for a job", done: "Your tailored CV is ready" },
+  linkedin: { label: "LinkedIn profile review", done: "Your LinkedIn review is ready" },
+  call: { label: "1:1 career call", done: "Your career call is booked" },
+  prep: { label: "Interview prep notes", done: "Your interview prep notes are ready" },
+};
 export type Review = {
   id: string;
+  kind: Kind;
+  role_id: string | null;
+  link: string | null;
   status: "submitted" | "in_review" | "delivered" | "cancelled";
   target_role: string;
   notes: string;
@@ -29,7 +40,7 @@ export type Review = {
   result_docx_name: string | null;
   reviewer_note: string;
 };
-const FIELDS = "id,status,target_role,notes,cv_name,submitted,due,started,delivered,reviewer,result_name,result_docx_name,reviewer_note";
+const FIELDS = "id,kind,role_id,link,status,target_role,notes,cv_name,submitted,due,started,delivered,reviewer,result_name,result_docx_name,reviewer_note";
 
 /** Admins review CVs, and so do people listed in REVIEWER_EMAILS (no desk access). */
 export function isReviewer(user: User | null) {
@@ -50,40 +61,83 @@ export async function listReviews(db: Database, user: User) {
   return (await db.query(`SELECT ${FIELDS} FROM hq_reviews WHERE user_id=$1 ORDER BY submitted DESC LIMIT 20`, [user.id])) as Review[];
 }
 
-export async function submitReview(db: Database, user: User, file: Intake | null, targetRole: string, notes: string) {
+/** How much of each benefit the user's plan allows per 30 days, and how much they've used. */
+export async function benefits(db: Database, user: User) {
   const t = trialState(user);
-  if (!t.active) throw new ReviewError(402, "Your free trial has ended. Upgrade to get expert reviews.");
-  const [open] = await db`SELECT 1 FROM hq_reviews WHERE user_id=${user.id} AND status IN ('submitted','in_review')`;
-  if (open) throw new ReviewError(409, "You already have a review in progress. We'll notify you when it's back.");
-  if (t.plan === "trial") {
-    const [used] = await db`SELECT 1 FROM hq_reviews WHERE user_id=${user.id} AND status<>'cancelled'`;
-    if (used) throw new ReviewError(402, "Your trial includes one expert review. Choose a plan for more.");
-  } else {
-    const [{ n }] = await db`SELECT COUNT(*) AS n FROM hq_reviews WHERE user_id=${user.id} AND status<>'cancelled' AND submitted>${Date.now() - 30 * 86_400_000}`;
-    if (n >= t.limits.reviewsPerMonth)
-      throw new ReviewError(402, `${t.tierName} includes ${t.limits.reviewsPerMonth} expert review${t.limits.reviewsPerMonth > 1 ? "s" : ""} every 30 days. Upgrade for more.`);
-  }
-  const hours = t.limits.reviewHours;
+  const rows = (await db`SELECT kind, COUNT(*) AS n FROM hq_reviews WHERE user_id=${user.id} AND status<>'cancelled'
+    AND submitted>${Date.now() - 30 * 86_400_000} GROUP BY kind`) as { kind: Kind; n: number }[];
+  const used = (k: Kind) => Number(rows.find((r) => r.kind === k)?.n ?? 0);
+  const L = t.limits;
+  const allow: Record<Kind, number> = {
+    cv: t.plan === "trial" ? (await db`SELECT 1 FROM hq_reviews WHERE user_id=${user.id} AND kind='cv' AND status<>'cancelled'`).length ? 0 : 1 : L.reviewsPerMonth,
+    tailor: L.tailorsPerMonth, linkedin: L.linkedinPerMonth, call: L.callsPerMonth, prep: L.interviewPrep ? 1000 : 0,
+  };
+  const hours: Record<Kind, number> = { cv: L.reviewHours, tailor: L.reviewHours, linkedin: L.reviewHours <= 12 ? 24 : 48, call: 72, prep: 24 };
+  return { active: t.active, tier: t.tierName, rewrite: L.linkedinRewrite,
+    items: (Object.keys(KINDS) as Kind[]).map((k) => ({ kind: k, label: KINDS[k].label, used: used(k), allowed: allow[k], unlimited: allow[k] >= 1000 || (k === "cv" && L.reviewsPerMonth >= 1000), hours: hours[k] })) };
+}
+
+export async function submitReview(db: Database, user: User, file: Intake | null, targetRole: string, notes: string,
+  opts: { kind?: Kind; roleId?: string | null; link?: string | null; auto?: boolean } = {}) {
+  const kind: Kind = opts.kind ?? "cv";
+  const t = trialState(user);
+  if (!t.active) throw new ReviewError(402, "Your plan has ended. Renew to use expert services.");
+  const b = await benefits(db, user);
+  const item = b.items.find((i) => i.kind === kind)!;
+  if (item.allowed <= 0)
+    throw new ReviewError(402, kind === "cv" ? "Your trial includes one expert review. Choose a plan for more." : `${KINDS[kind].label} isn’t included in ${t.tierName}. Upgrade to add it.`);
+  if (!item.unlimited && item.used >= item.allowed)
+    throw new ReviewError(402, `${t.tierName} includes ${item.allowed} ${KINDS[kind].label.toLowerCase()}${item.allowed > 1 ? "s" : ""} every 30 days, and you’ve used ${item.used}.`);
+  const [open] = await db`SELECT 1 FROM hq_reviews WHERE user_id=${user.id} AND kind=${kind} AND status IN ('submitted','in_review')
+    AND (${kind} NOT IN ('tailor','prep') OR role_id=${opts.roleId ?? ""})`;
+  if (open) throw new ReviewError(409, `You already have a ${KINDS[kind].label.toLowerCase()} in progress${kind === "tailor" || kind === "prep" ? " for this job" : ""}. We'll notify you when it's back.`);
+  if (kind === "linkedin" && !/^https:\/\/([a-z]{2,3}\.)?linkedin\.com\/in\/[^\s/]+\/?$/i.test(opts.link ?? ""))
+    throw new ReviewError(400, "Add your LinkedIn profile link, e.g. https://www.linkedin.com/in/yourname");
   let cv = file ? { name: file.name, mime: file.mime, hex: file.bytes.toString("hex") } : null;
-  if (!cv) {
+  if (!cv && kind !== "call" && kind !== "linkedin") {
     const [p] = await db`SELECT cv_name,cv_mime,encode(cv_file,'hex') AS hex FROM hq_profiles WHERE user_id=${user.id}`;
-    if (!p?.hex) throw new ReviewError(409, "Upload your CV first, or attach it here.");
-    cv = { name: p.cv_name, mime: p.cv_mime, hex: p.hex };
+    if (!p?.hex && kind === "cv") throw new ReviewError(409, "Upload your CV first, or attach it here.");
+    if (p?.hex) cv = { name: p.cv_name, mime: p.cv_mime, hex: p.hex };
   }
-  const now = Date.now(),
-    id = crypto.randomUUID();
-  await db`INSERT INTO hq_reviews(id,user_id,target_role,notes,cv_name,cv_mime,cv_file,submitted,due)
-    VALUES(${id},${user.id},${targetRole},${notes},${cv.name},${cv.mime},decode(${cv.hex},'hex'),${now},${now + hours * hour})`;
-  await activity(db, user.id, "resume", "Your CV is with our expert reviewers",
-    `3sixty will return an ATS-optimized CV within ${hours} hours${targetRole ? ` for ${targetRole} roles` : ""}.`, "/jobs?view=resumes");
+  const hours = item.hours;
+  const now = Date.now(), id = crypto.randomUUID();
+  await db`INSERT INTO hq_reviews(id,user_id,kind,role_id,link,target_role,notes,cv_name,cv_mime,cv_file,submitted,due)
+    VALUES(${id},${user.id},${kind},${opts.roleId ?? null},${opts.link ?? null},${targetRole},${notes},${cv?.name ?? null},${cv?.mime ?? null},
+      decode(${cv?.hex ?? null},'hex'),${now},${now + hours * hour})`;
+  const promise = kind === "call" ? `3sixty will confirm a time for your call within ${hours} hours.` : `3sixty will deliver it within ${hours} hours.`;
+  await activity(db, user.id, "resume", opts.auto ? `${KINDS[kind].label} requested for you` : `Request received: ${KINDS[kind].label}`,
+    `${targetRole ? targetRole + ". " : ""}${promise}`, "/jobs?view=billing");
   if (mailEnabled())
     for (const to of reviewerEmails())
       await sendMail({
         to,
-        subject: `New CV review · due in ${hours}h · ${t.tierName} · ${user.name}`,
-        text: `${user.name} (${user.email}) submitted a CV for expert review.\nTarget: ${targetRole || "not specified"}\nNotes: ${notes || "none"}\n\nOpen the review queue: /jobs?view=queue`,
+        subject: `New ${KINDS[kind].label.toLowerCase()} · due in ${hours}h · ${t.tierName} · ${user.name}`,
+        text: `${user.name} (${user.email}) requested: ${KINDS[kind].label}.\nFor: ${targetRole || "not specified"}\n${opts.link ? "Link: " + opts.link + "\n" : ""}Notes: ${notes || "none"}\n\nOpen the admin queue: /admin?tab=reviews`,
       }).catch((e) => console.warn("Reviewer alert failed", e instanceof Error ? e.message : e));
   return id;
+}
+
+/** Full 360: interview prep notes are requested automatically when an application reaches interview. */
+export async function requestPrep(db: Database, user: User, roleId: string, title: string, company: string) {
+  if (!trialState(user).limits.interviewPrep) return null;
+  return submitReview(db, user, null, `${title} at ${company}`, "Requested automatically when you reached the interview stage.", { kind: "prep", roleId, auto: true }).catch(() => null);
+}
+
+/** Deliver a written result (LinkedIn notes, call time, prep notes), optionally with a file. */
+export async function deliverNote(db: Database, reviewer: User, id: string, note: string, file: Intake | null) {
+  if (note.trim().length < 20) throw new ReviewError(400, "Write the notes for the customer (at least a few lines).");
+  const now = Date.now();
+  const rows = await db`UPDATE hq_reviews SET status='delivered',delivered=${now},reviewer=COALESCE(reviewer,${reviewer.email}),started=COALESCE(started,${now}),
+      reviewer_note=${note}, result_name=${file?.name ?? null}, result_mime=${file?.mime ?? null}, result_file=decode(${file ? file.bytes.toString("hex") : null},'hex')
+    WHERE id=${id} AND status IN ('submitted','in_review') RETURNING user_id,due,kind`;
+  if (!rows.length) throw new ReviewError(409, "This request is already delivered or was cancelled.");
+  const kind = rows[0].kind as Kind;
+  const [u] = await db`SELECT name,email FROM hq_users WHERE id=${rows[0].user_id}`;
+  await activity(db, rows[0].user_id, "resume", KINDS[kind].done, note.slice(0, 200), "/jobs?view=billing");
+  if (mailEnabled() && u)
+    await sendMail({ to: u.email, subject: KINDS[kind].done, text: `Hi ${u.name.split(" ")[0]},\n\n${note}\n\n— 3sixty`, ...(file ? { attachment: { filename: file.name, content: file.bytes } } : {}) })
+      .catch((e) => console.warn("Delivery email failed", e instanceof Error ? e.message : e));
+  return { late: now > rows[0].due };
 }
 
 export async function cancelReview(db: Database, user: User, id: string) {
@@ -94,8 +148,9 @@ export async function cancelReview(db: Database, user: User, id: string) {
 export async function queue(db: Database) {
   return db.query(
     `SELECT r.${FIELDS.split(",").join(",r.")}, u.name AS user_name, u.email AS user_email,
-       p.doc->>'headline' AS headline, p.doc->'targetTitles' AS target_titles
-     FROM hq_reviews r JOIN hq_users u ON u.id=r.user_id LEFT JOIN hq_profiles p ON p.user_id=r.user_id
+       p.doc->>'headline' AS headline, p.doc->'targetTitles' AS target_titles, ro.title AS role_title, ro.company AS role_company, ro.url AS role_url,
+       u.plan_tier, u.plan_until
+     FROM hq_reviews r JOIN hq_users u ON u.id=r.user_id LEFT JOIN hq_profiles p ON p.user_id=r.user_id LEFT JOIN hq_roles ro ON ro.id=r.role_id
      WHERE r.status<>'cancelled' AND (r.status<>'delivered' OR r.delivered>$1)
      ORDER BY (r.status='delivered'), r.due LIMIT 200`,
     [Date.now() - 14 * 24 * hour],
@@ -104,9 +159,11 @@ export async function queue(db: Database) {
 
 export async function claim(db: Database, reviewer: User, id: string) {
   const rows = await db`UPDATE hq_reviews SET status='in_review',started=${Date.now()},reviewer=${reviewer.email}
-    WHERE id=${id} AND status='submitted' RETURNING user_id`;
+    WHERE id=${id} AND status='submitted' RETURNING user_id,kind`;
   if (!rows.length) throw new ReviewError(409, "Someone already picked this review up.");
-  await activity(db, rows[0].user_id, "resume", "3sixty is working on your CV", "We'll notify you the moment your optimized CV is ready.", "/jobs?view=resumes");
+  const k = KINDS[(rows[0].kind as Kind) ?? "cv"];
+  await activity(db, rows[0].user_id, "resume", k === KINDS.cv ? "3sixty is working on your CV" : `3sixty is working on your ${k.label.toLowerCase()}`,
+    "We'll notify you the moment it's ready.", "/jobs?view=billing");
 }
 
 type Files = { pdf: { name: string; mime: string; bytes: Buffer }; docx?: { name: string; bytes: Buffer } };
@@ -121,7 +178,8 @@ async function finish(db: Database, reviewer: User, id: string, files: Files, no
   if (!rows.length) throw new ReviewError(409, "This review is already delivered or was cancelled.");
   if (files.docx) await db`UPDATE hq_reviews SET result_docx=decode(${files.docx.bytes.toString("hex")},'hex') WHERE id=${id}`;
   const [u] = await db`SELECT name,email FROM hq_users WHERE id=${rows[0].user_id}`;
-  await activity(db, rows[0].user_id, "resume", "Your expert-reviewed CV is ready", note ? `Reviewer’s note: ${note.slice(0, 200)}` : "Download it from the CV studio.", "/jobs?view=resumes");
+  const [{ kind }] = await db`SELECT kind FROM hq_reviews WHERE id=${id}`;
+  await activity(db, rows[0].user_id, "resume", KINDS[(kind as Kind) ?? "cv"].done, note ? `Reviewer’s note: ${note.slice(0, 200)}` : "Download it from the CV studio.", "/jobs?view=resumes");
   if (mailEnabled() && u)
     await sendMail({
       to: u.email,
@@ -143,9 +201,10 @@ export async function deliver(db: Database, reviewer: User, id: string, result: 
 /** Everything the studio needs to work on one review. Opening it claims the review. */
 export async function studio(db: Database, reviewer: User, id: string) {
   const [r] = await db`SELECT r.id,r.user_id,r.status,r.target_role,r.notes,r.cv_name,r.cv_mime,r.submitted,r.due,r.started,r.delivered,r.reviewer,
-      r.draft,r.draft_saved,r.reviewer_note,jsonb_array_length(r.versions) AS version_count,
+      r.draft,r.draft_saved,r.reviewer_note,jsonb_array_length(r.versions) AS version_count,r.kind,r.link,
+      ro.title AS job_title, ro.company AS job_company, ro.url AS job_url,
       encode(r.cv_file,'base64') AS cv, u.name AS user_name, u.email AS user_email, u.plan_tier, u.plan_until, p.doc AS profile, p.cv_text
-    FROM hq_reviews r JOIN hq_users u ON u.id=r.user_id LEFT JOIN hq_profiles p ON p.user_id=r.user_id WHERE r.id=${id}`;
+    FROM hq_reviews r JOIN hq_users u ON u.id=r.user_id LEFT JOIN hq_profiles p ON p.user_id=r.user_id LEFT JOIN hq_roles ro ON ro.id=r.role_id WHERE r.id=${id}`;
   if (!r) throw new ReviewError(404, "Review not found");
   if (r.status === "submitted") await claim(db, reviewer, id).catch(() => {});
   const bytes = r.cv ? Buffer.from(r.cv, "base64") : null;
@@ -157,12 +216,14 @@ export async function studio(db: Database, reviewer: User, id: string) {
   const versions = await db`SELECT v->>'at' AS at, v->>'by' AS by, v->>'label' AS label, (ord-1) AS i
     FROM hq_reviews, jsonb_array_elements(versions) WITH ORDINALITY AS t(v,ord) WHERE id=${id} ORDER BY ord DESC`;
   return {
+    job: r.job_title ? { title: r.job_title, company: r.job_company, url: r.job_url } : null,
+    kind: r.kind,
     review: { id: r.id, status: r.status === "submitted" ? "in_review" : r.status, target_role: r.target_role, notes: r.notes, cv_name: r.cv_name, cv_mime: r.cv_mime,
       submitted: r.submitted, due: r.due, delivered: r.delivered, reviewer: r.reviewer ?? reviewer.email, reviewer_note: r.reviewer_note, draft_saved: r.draft_saved },
     user: { id: r.user_id, name: r.user_name, email: r.user_email, plan_tier: r.plan_tier, plan_until: r.plan_until },
     profile: r.profile,
     original: original.slice(0, 60_000),
-    draft: r.draft ?? { doc: seedDoc(r.profile, r.user_name, r.user_email), settings: settingsOf(null), keywords: seedKeywords(r.profile, r.target_role) },
+    draft: r.draft ?? { doc: seedDoc(r.profile, r.user_name, r.user_email), settings: settingsOf(null), keywords: seedKeywords(r.profile, r.job_title || r.target_role) },
     seeded: !r.draft,
     versions: (versions as unknown as { at: string; by: string; label: string; i: number }[]).map((v) => ({ at: Number(v.at), by: v.by, label: v.label, i: Number(v.i) })),
   };

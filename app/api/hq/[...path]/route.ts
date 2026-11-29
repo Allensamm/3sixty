@@ -8,7 +8,7 @@ import { aiEnabled, aiProfile, aiResume } from "@/lib/hq/ai";
 import { confirmPayment, myPayments, PaymentError, paymentQueue, paymentsEnabled, rejectPayment, requestPayment } from "@/lib/hq/payments";
 import { readable } from "@/lib/hq/cv-text";
 import { intake, IntakeError, safeName } from "@/lib/hq/cv-intake";
-import { cancelReview, claim, deliver, deliverStudio, isReviewer, listReviews, queue, renderCv, REVIEW_HOURS, ReviewError, reviewFile, saveDraft, studio, submitReview, version } from "@/lib/hq/reviews";
+import { benefits, cancelReview, claim, deliver, deliverNote, deliverStudio, requestPrep, type Kind, isReviewer, listReviews, queue, renderCv, REVIEW_HOURS, ReviewError, reviewFile, saveDraft, studio, submitReview, version } from "@/lib/hq/reviews";
 import { overview, recentLogins, userDetail, users } from "@/lib/hq/admin";
 import { elsewhere, searchGigs, termsFrom } from "@/lib/hq/gigs";
 import { checkCv } from "@/lib/hq/cv-check";
@@ -186,6 +186,7 @@ async function GETroute(req: Request, path: string[], db: Database) {
       jobsAccess: trialState(user, now).active,
     });
   }
+  if (route === "benefits") return json(await benefits(db, user));
   if (route === "reviews") return json({ reviews: await listReviews(db, user), hours: trialState(user).limits.reviewHours ?? REVIEW_HOURS });
   if (route === "payments") return json({ payments: await myPayments(db, user) });
   if (route === "admin/payments") {
@@ -386,7 +387,11 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     const status = str(v.status, 20);
     if (!["prepared", "sent", "submitted", "interview", "offer", "rejected"].includes(status)) throw new HttpError(400, "Invalid status");
     const [a] = await db`UPDATE hq_applications SET status=${status},updated=${Date.now()} WHERE id=${str(v.id, 64, 1)} AND user_id=${user.id} RETURNING title,company`;
-    if (a && status === "interview") await activity(db, user.id, "system", `Interview stage · ${a.company}`, `Nice work. Generate a tailored CV for ${a.title} to prep from.`, "/jobs?view=resumes");
+    if (a && status === "interview") {
+      await activity(db, user.id, "system", `Interview stage · ${a.company}`, `Nice work. Generate a tailored CV for ${a.title} to prep from.`, "/jobs?view=resumes");
+      const [app] = await db`SELECT role_id FROM hq_applications WHERE id=${str(v.id, 64, 1)}`;
+      if (app) await requestPrep(db, user, app.role_id, a.title, a.company);
+    }
     if (a && status === "offer") await activity(db, user.id, "system", `Offer from ${a.company} 🎉`, `Congratulations on the ${a.title} offer.`, "/jobs?view=applications");
     return json({ ok: true });
   }
@@ -469,7 +474,15 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     const field = (k: string, max: number) => (typeof form.get(k) === "string" ? String(form.get(k)).trim().slice(0, max) : "");
     const file = form.get("file");
     const got = file instanceof File && file.size ? await intake(file) : null;
-    const id = await submitReview(db, user, got, field("target_role", 120), field("notes", 2000));
+    const kind = (["cv", "tailor", "linkedin", "call"].includes(field("kind", 10)) ? field("kind", 10) : "cv") as Kind;
+    let target = field("target_role", 120);
+    const roleId = field("role_id", 400) || null;
+    if (kind === "tailor") {
+      const [role] = roleId ? await db`SELECT title,company FROM hq_roles WHERE id=${roleId}` : [];
+      if (!role) throw new HttpError(400, "Pick the job you want your CV tailored for.");
+      target = `${role.title} at ${role.company}`;
+    }
+    const id = await submitReview(db, user, got, target, field("notes", 2000), { kind, roleId, link: field("link", 300) || null });
     return json({ id });
   }
   if (route === "review/cancel") {
@@ -574,6 +587,16 @@ async function POSTroute(req: Request, path: string[], db: Database) {
       return download(f.bytes, f.name, f.mime);
     }
     return json(await deliverStudio(db, user, id, draft, typeof v.note === "string" ? v.note.trim().slice(0, 2000) : ""));
+  }
+  if (route === "admin/review/note") {
+    if (!isReviewer(user)) throw new HttpError(403, "Reviewers only");
+    const form = await req.formData().catch(() => null);
+    if (!form) throw new HttpError(400, "Invalid request");
+    const file = form.get("file");
+    const got = file instanceof File && file.size ? await intake(file) : null;
+    const id = typeof form.get("id") === "string" ? String(form.get("id")) : "";
+    const note = typeof form.get("note") === "string" ? String(form.get("note")).trim().slice(0, 6000) : "";
+    return json(await deliverNote(db, user, id, note, got));
   }
   if (route === "admin/review/deliver") {
     if (!isReviewer(user)) throw new HttpError(403, "Reviewers only");

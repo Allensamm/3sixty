@@ -12,6 +12,17 @@ export type Limits = {
   reviewHours: number;
   /** Freelance services watched for signals. */
   services: number;
+  /** CVs 3sixty tailors by hand for a specific job, per 30 days. */
+  tailorsPerMonth: number;
+  /** LinkedIn profile reviews per 30 days (rewrite included when linkedinRewrite). */
+  linkedinPerMonth: number;
+  linkedinRewrite: boolean;
+  /** 1:1 career calls per 30 days. */
+  callsPerMonth: number;
+  /** Interview prep notes, requested automatically for every interview. */
+  interviewPrep: boolean;
+  /** Sweep order: higher goes first. */
+  priority: number;
 };
 export type Tier = Limits & {
   id: TierId;
@@ -33,6 +44,7 @@ export const TIERS: Tier[] = [
     reviewsPerMonth: 1,
     reviewHours: 48,
     services: 1,
+    tailorsPerMonth: 0, linkedinPerMonth: 0, linkedinRewrite: false, callsPerMonth: 0, interviewPrep: false, priority: 1,
     benefits: [
       "The hiring market scanned for you around the clock",
       "Up to 20 hand-scored matches a day, with the reasons",
@@ -54,6 +66,7 @@ export const TIERS: Tier[] = [
     reviewsPerMonth: 2,
     reviewHours: 24,
     services: 3,
+    tailorsPerMonth: 2, linkedinPerMonth: 1, linkedinRewrite: false, callsPerMonth: 0, interviewPrep: false, priority: 2,
     benefits: [
       "Everything in Launch",
       "Up to 60 matches a day, swept with priority",
@@ -74,6 +87,7 @@ export const TIERS: Tier[] = [
     reviewsPerMonth: 1000,
     reviewHours: 12,
     services: 5,
+    tailorsPerMonth: 5, linkedinPerMonth: 1, linkedinRewrite: true, callsPerMonth: 1, interviewPrep: true, priority: 3,
     benefits: [
       "Everything in Orbit",
       "Unlimited matches, first in line on every sweep",
@@ -95,6 +109,7 @@ export const TRIAL: Limits & { name: string } = {
   reviewsPerMonth: 1,
   reviewHours: 24,
   services: 1,
+  tailorsPerMonth: 0, linkedinPerMonth: 0, linkedinRewrite: false, callsPerMonth: 0, interviewPrep: false, priority: 0,
 };
 
 export const tierById = (id: string | null | undefined) => TIERS.find((t) => t.id === id) ?? null;

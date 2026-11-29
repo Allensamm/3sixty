@@ -11,6 +11,7 @@ import { ACCEPT } from "@/lib/hq/file-guard";
 import { TIERS } from "@/lib/hq/plans";
 import { checkLocally } from "./cv-local";
 import { CvCheck } from "./cv-check";
+import { PlanBenefits } from "./benefits";
 import { CountUp, OrbitMark, Radar as RadarDial, useEntrance, Wordmark } from "../brand";
 
 // Names cycled on the radar while a sweep runs (every one of them is on the sweep list).
@@ -19,7 +20,7 @@ const SWEEP_NAMES = ["new postings", "your target titles", "your skills", "your 
 type View = "today" | "matches" | "applications" | "resumes" | "signals" | "profile" | "agent" | "billing" | "queue" | "payments";
 type Me = {
   user: { id: string; name: string; email: string; plan: string; autopilot: boolean; autopilot_min: number; daily_cap: number; email_apply: boolean; digest: boolean; agent_run: number; admin: boolean; reviewer: boolean };
-  trial: { plan: string; paid: boolean; tierName: string; paidUntil: number; active: boolean; daysLeft: number; elapsed: number; target: number; days: number; ends: number };
+  trial: { plan: string; paid: boolean; tierName: string; paidUntil: number; active: boolean; daysLeft: number; elapsed: number; target: number; days: number; ends: number; limits?: { tailorsPerMonth: number } };
   profile: (Profile & { cv_name: string; updated: number; ai: boolean }) | null;
   counts: { delivered: number; waiting: number; today: number; strong: number; applications: number; interviews: number; unread: number; signals: number; resumes: number; reviews_open: number; queue: number; payments_pending: number };
   world: { live_boards: number; boards: number; open_roles: number; new_today: number; last_check: number | null };
@@ -253,7 +254,7 @@ export default function Workspace({ initial }: { initial: Initial }) {
           {view === "signals" && <Signals me={me} say={say} refresh={refresh} />}
           {view === "profile" && <ProfileView key={me.profile?.updated ?? 0} me={me} refresh={refresh} say={say} go={go} />}
           {view === "agent" && <AgentSettings me={me} refresh={refresh} say={say} runAgent={runAgent} running={running} />}
-          {view === "billing" && <Billing me={me} say={say} autoPlan={initial.plan} />}
+          {view === "billing" && <Billing me={me} say={say} autoPlan={initial.plan} go={go} />}
           {view === "queue" && me.user.reviewer && <ReviewQueue say={say} refresh={refresh} />}
           {view === "payments" && me.user.admin && <PaymentsAdmin say={say} refresh={refresh} />}
           </>}
@@ -572,7 +573,7 @@ function Matches({ me, openRole, setOpenRole, go, say, refresh, setResumeId }: C
 
 function RoleDrawer({ id, me, close, say, go, refresh, setResumeId, onApplied }: Common & { id: string; close: () => void; setResumeId: (id: string) => void; onApplied: () => void }) {
   const [r, setR] = useState<Match | null>(null);
-  const [busy, setBusy] = useState<"" | "apply" | "cv">("");
+  const [busy, setBusy] = useState<"" | "apply" | "cv" | "tailor-human">("");
   const [letter, setLetter] = useState<{ status: string; letter: string } | null>(null);
   useEffect(() => {
     api<Match>("role?id=" + encodeURIComponent(id)).then(setR).catch((e) => { say(e.message); close(); });
@@ -634,6 +635,16 @@ function RoleDrawer({ id, me, close, say, go, refresh, setResumeId, onApplied }:
                   {busy === "apply" ? <LoaderCircle className="hq-spin" /> : <Send />}{r.status === "applied" ? "Applied" : r.contact_email && me.user.email_apply && me.features.mail ? "Apply for me" : "Prepare my application"}
                 </button>
                 <button className="hq-btn go" onClick={() => setChecking(true)} disabled={!me.profile}><ScanSearch /> Check my CV for this job</button>
+                {(me.trial.limits?.tailorsPerMonth ?? 0) > 0 && me.trial.active && (
+                  <button className="hq-btn" disabled={!!busy} onClick={async () => {
+                    setBusy("tailor-human");
+                    try {
+                      const fd = new FormData(); fd.append("kind", "tailor"); fd.append("role_id", r.id);
+                      await api("review", { body: fd });
+                      say("Sent to 3sixty. Your CV tailored for this job is on its way.");
+                    } catch (e) { say(e instanceof Error ? e.message : "Couldn't send the request"); } finally { setBusy(""); }
+                  }}>{busy === "tailor-human" ? <LoaderCircle className="hq-spin" /> : <UserCheck />} Have 3sixty tailor my CV</button>
+                )}
                 <button className="hq-btn" onClick={tailor} disabled={!!busy || !me.trial.active}>{busy === "cv" ? <LoaderCircle className="hq-spin" /> : <Sparkles />} Tailor my CV</button>
                 <a className="hq-btn ghost" href={r.url} target="_blank" rel="noreferrer noopener">Employer page <ExternalLink /></a>
               </div>
@@ -1065,7 +1076,7 @@ type Tier = { id: string; name: string; price: number; tagline: string; featured
 type PaymentRow = { id: string; tier: string; amount: number; reference: string; status: "pending" | "confirmed" | "rejected"; created: number; decided: number | null; note: string };
 // Drop ?plan= from the address so a reload doesn't reopen checkout.
 const history_replace = () => window.history.replaceState(null, "", "/jobs?view=billing");
-function Billing({ me, say, autoPlan }: { me: Me; say: (m: string) => void; autoPlan?: string }) {
+function Billing({ me, say, autoPlan, go }: { me: Me; say: (m: string) => void; autoPlan?: string; go: Common["go"] }) {
   const [busy, setBusy] = useState("");
   const [history, setHistory] = useState<PaymentRow[]>([]);
   const t = me.trial;
@@ -1105,6 +1116,7 @@ function Billing({ me, say, autoPlan }: { me: Me; say: (m: string) => void; auto
         </div>
         <span className="hq-chip mint"><ShieldCheck style={{ width: 13 }} /> Secure card checkout by Flutterwave</span>
       </div>
+      {(t.active || t.paid) && <PlanBenefits say={say} go={(v) => go(v)} />}
       <div className="hq-pricing" style={{ gridTemplateColumns: "repeat(3, 1fr)", maxWidth: "none", marginTop: 0 }}>
         {(TIERS as Tier[]).map((tier) => (
           <div key={tier.id} className={"hq-plan" + (tier.featured ? " featured" : "")} style={t.plan === tier.id ? { borderColor: "var(--mint)" } : undefined}>

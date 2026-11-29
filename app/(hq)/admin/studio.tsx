@@ -17,6 +17,8 @@ import { CvEntry, CvHeader, CvLint, lintKey } from "./cv-nodes";
 import { api, ago, until } from "./api";
 
 type StudioData = {
+  kind?: string;
+  job?: { title: string; company: string; url: string } | null;
   review: { id: string; status: string; target_role: string; notes: string; cv_name: string; cv_mime: string; submitted: number; due: number; delivered: number | null; reviewer: string; reviewer_note: string; draft_saved: number | null };
   user: { id: string; name: string; email: string; plan_tier: string | null; plan_until: number };
   profile: { headline?: string; years?: number; seniority?: string; targetTitles?: string[]; skills?: string[]; locations?: string[]; workMode?: string } | null;
@@ -270,7 +272,7 @@ export default function Studio({ id }: { id: string }) {
         <a className="hq-icon-btn" href="/admin?tab=reviews" title="Back to reviews"><ArrowLeft /></a>
         <div className="st-title">
           <b>{data.user.name}</b>
-          <span>{r.target_role ? `Targeting ${r.target_role}` : "No target role given"} · {data.user.plan_tier ? data.user.plan_tier[0].toUpperCase() + data.user.plan_tier.slice(1) : "Trial"}</span>
+          <span>{data.job ? `Tailoring for ${data.job.title} at ${data.job.company}` : r.target_role ? `Targeting ${r.target_role}` : "No target role given"} · {data.user.plan_tier ? data.user.plan_tier[0].toUpperCase() + data.user.plan_tier.slice(1) : "Trial"}</span>
         </div>
         <span className={"hq-chip " + (delivered ? "mint" : dueIn < 0 ? "coral" : dueIn < 3 * 3600_000 ? "gold" : "")}>
           <Clock style={{ width: 13 }} /> {delivered ? `Delivered ${ago(r.delivered!)} ago` : dueIn < 0 ? `Overdue by ${until(-dueIn)}` : `Due in ${until(dueIn)}`}
@@ -304,7 +306,9 @@ export default function Studio({ id }: { id: string }) {
           {left === "brief" && (
             <div className="st-pane st-brief">
               <div><span>Candidate</span><b>{data.user.name}</b><small>{data.user.email}</small></div>
-              <div><span>Target role</span><b>{r.target_role || "Not specified"}</b></div>
+              {data.job ? (
+                <div><span>Tailor for this job</span><b>{data.job.title}</b><small>{data.job.company} · <a href={data.job.url} target="_blank" rel="noreferrer noopener">Open the posting</a></small></div>
+              ) : <div><span>Target role</span><b>{r.target_role || "Not specified"}</b></div>}
               <div><span>Their notes</span><p>{r.notes || "No notes."}</p></div>
               {data.profile && <>
                 <div><span>Seniority</span><b>{data.profile.seniority ?? "?"} · {data.profile.years ?? "?"} years</b></div>

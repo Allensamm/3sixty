@@ -22,7 +22,7 @@ type UserRow = {
 };
 type Login = { at: number; kind: string; ip: string; ua: string; user_id: string; name: string; email: string; plan_tier: string | null; plan_until: number };
 type QueueRow = {
-  id: string; status: string; target_role: string; notes: string; cv_name: string; submitted: number; due: number; started: number | null; delivered: number | null;
+  id: string; kind?: "cv" | "tailor" | "linkedin" | "call" | "prep"; link?: string | null; role_title?: string | null; role_company?: string | null; role_url?: string | null; plan_tier?: string | null; status: string; target_role: string; notes: string; cv_name: string; submitted: number; due: number; started: number | null; delivered: number | null;
   reviewer: string | null; user_name: string; user_email: string; headline: string | null;
 };
 type Detail = {
@@ -221,8 +221,51 @@ function LoginsTab({ now, openUser }: { now: number; openUser: (id: string) => v
   );
 }
 
+const KIND_LABEL = { cv: "CV review", tailor: "Tailor for a job", linkedin: "LinkedIn review", call: "1:1 career call", prep: "Interview prep" } as const;
+const TIER_LABEL: Record<string, string> = { hunter: "Launch", headhunter: "Orbit", executive: "Full 360" };
+
+function NoteDrawer({ r, close, done }: { r: QueueRow; close: () => void; done: () => void }) {
+  const [note, setNote] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const kind = r.kind ?? "cv";
+  const hint = kind === "call" ? "Confirm the date, time (with time zone) and the call link, e.g. Tue 3 Dec, 6:00pm WAT · meet.google.com/abc-defg-hij. Add a short agenda."
+    : kind === "linkedin" ? "Headline, About, Experience and Skills: what to change and the suggested wording. Attach a document if you rewrote it."
+      : "For this interview: the company and role, likely questions with strong answers from their CV, questions to ask, salary range and red flags.";
+  async function send() {
+    setBusy(true); setErr("");
+    try {
+      const fd = new FormData(); fd.append("id", r.id); fd.append("note", note); if (file) fd.append("file", file);
+      const res = await fetch("/api/hq/admin/review/note", { method: "POST", body: fd });
+      const out = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(out.error || "Couldn't deliver");
+      done();
+    } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't deliver"); } finally { setBusy(false); }
+  }
+  return (
+    <>
+      <div className="hq-drawer-veil" onClick={close} />
+      <aside className="hq-drawer" role="dialog" aria-modal="true">
+        <div className="hq-drawer-head"><button className="hq-icon-btn hq-close" onClick={close} aria-label="Close"><X /></button>
+          <span className="hq-kicker">{KIND_LABEL[kind]}</span><h2>{r.user_name}</h2><p style={{ margin: 0, color: "var(--muted)" }}>{r.user_email}{r.target_role ? ` · ${r.target_role}` : ""}</p></div>
+        <div className="hq-drawer-body">
+          {r.link && <a className="hq-btn ghost sm" href={r.link} target="_blank" rel="noreferrer noopener">Open their LinkedIn profile</a>}
+          {r.notes && <div className="hq-note">“{r.notes}”</div>}
+          {r.cv_name && <a className="hq-btn ghost sm" href={`/api/hq/review/file?id=${r.id}&which=cv`} download><Download /> Their CV</a>}
+          <label className="hq-label">Message to the customer<textarea className="hq-input" rows={12} value={note} onChange={(e) => setNote(e.target.value)} placeholder={hint} /></label>
+          <label className="hq-label">Attachment (optional, PDF or Word)<input type="file" accept=".pdf,.docx" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
+          {err && <div className="hq-note" style={{ borderColor: "rgba(255,143,107,.4)" }}>{err}</div>}
+          <button className="hq-btn go" onClick={send} disabled={busy || note.trim().length < 20}>{busy ? <LoaderCircle className="hq-spin" /> : null} Deliver to customer</button>
+        </div>
+      </aside>
+    </>
+  );
+}
+
 function ReviewsTab({ now }: { now: number }) {
   const [rows, setRows] = useState<QueueRow[] | null>(null);
+  const [noting, setNoting] = useState<QueueRow | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => { setBusy(true); try { setRows((await api<{ reviews: QueueRow[] }>("admin/reviews")).reviews); } finally { setBusy(false); } }, []);
   useEffect(() => { void load(); }, [load]);
@@ -238,13 +281,15 @@ function ReviewsTab({ now }: { now: number }) {
             <div key={r.id} className="ad-review">
               <span className={"ad-due " + (left < 0 ? "late" : left < 3 * 3600_000 ? "soon" : "")}><Clock />{left < 0 ? `${until(-left)} overdue` : `${until(left)} left`}</span>
               <div>
-                <b>{r.user_name} <span className={"hq-chip " + (r.status === "in_review" ? "gold" : "")}>{r.status === "in_review" ? `In review · ${r.reviewer}` : "New"}</span></b>
-                <small>{r.target_role ? `For ${r.target_role}` : r.headline || r.user_email} · received {ago(r.submitted)} ago</small>
+                <b>{r.user_name} <span className="hq-chip violet">{KIND_LABEL[r.kind ?? "cv"]}</span> <span className={"hq-chip " + (r.status === "in_review" ? "gold" : "")}>{r.status === "in_review" ? `In review · ${r.reviewer}` : "New"}</span>{r.plan_tier && <span className="hq-chip mint">{TIER_LABEL[r.plan_tier] ?? r.plan_tier}</span>}</b>
+                <small>{r.kind === "tailor" && r.role_title ? <>For <a href={r.role_url ?? "#"} target="_blank" rel="noreferrer noopener">{r.role_title} at {r.role_company}</a></> : r.target_role ? `For ${r.target_role}` : r.headline || r.user_email} · received {ago(r.submitted)} ago</small>
                 {r.notes && <p>“{r.notes}”</p>}
               </div>
               <div className="ad-review-actions">
-                <a className="hq-btn ghost sm" href={`/api/hq/review/file?id=${r.id}&which=cv`} download title="Original CV"><Download /></a>
-                <a className="hq-btn go sm" href={`/admin/studio/${r.id}`}><FileText /> Open in CV Studio</a>
+                {r.cv_name && <a className="hq-btn ghost sm" href={`/api/hq/review/file?id=${r.id}&which=cv`} download title="Original CV"><Download /></a>}
+                {(r.kind ?? "cv") === "cv" || r.kind === "tailor"
+                  ? <a className="hq-btn go sm" href={`/admin/studio/${r.id}`}><FileText /> Open in CV Studio</a>
+                  : <button className="hq-btn go sm" onClick={() => setNoting(r)}><FileText /> Deliver notes</button>}
               </div>
             </div>
           );
@@ -265,6 +310,7 @@ function ReviewsTab({ now }: { now: number }) {
           ))}
         </section>
       )}
+      {noting && <NoteDrawer r={noting} close={() => setNoting(null)} done={() => { setNoting(null); void load(); }} />}
     </>
   );
 }
