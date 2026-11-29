@@ -60,7 +60,7 @@ export async function scanSignals(db: Database, userId?: string) {
   const services = (userId
     ? await db`SELECT * FROM hq_services WHERE user_id=${userId}`
     : await db`SELECT s.* FROM hq_services s JOIN hq_users u ON u.id=s.user_id
-        WHERE s.checked<${now - 30 * 60_000} AND (u.plan='pro' OR u.trial_ends>${now}) ORDER BY s.checked LIMIT 60`) as {
+        WHERE s.checked<${now - 30 * 60_000} AND (u.plan_until>${now} OR u.trial_ends>${now}) ORDER BY s.checked LIMIT 60`) as {
     id: string; user_id: string; label: string; keywords: string[]; checked: number;
   }[];
   let found = 0;

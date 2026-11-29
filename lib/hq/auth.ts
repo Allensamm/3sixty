@@ -2,6 +2,7 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { cookies } from "next/headers";
 import type { Database } from "@/db/postgres";
+import { TRIAL, tierById } from "./plans";
 import type { User } from "./types";
 
 const scryptAsync = promisify(scrypt) as (
@@ -98,13 +99,19 @@ export async function clearFailures(db: Database, key: string) {
   await db`DELETE FROM hq_login_attempts WHERE key=${key}`;
 }
 
+/** Where the account stands: a paid tier while plan_until is ahead, else the trial, else expired. */
 export function trialState(user: User, now = Date.now()) {
-  const active = user.plan === "pro" || user.trial_ends > now;
+  const tier = user.plan_until > now ? tierById(user.plan_tier) : null;
+  const trial = !tier && user.trial_ends > now;
   const started = user.trial_ends - TRIAL_DAYS * day;
   return {
-    plan: user.plan === "pro" ? "pro" : active ? "trial" : "expired",
-    active,
-    daysLeft: Math.max(0, Math.ceil((user.trial_ends - now) / day)),
+    plan: tier ? tier.id : trial ? "trial" : "expired",
+    paid: !!tier,
+    tierName: tier?.name ?? (trial ? TRIAL.name : "No active plan"),
+    limits: tier ?? TRIAL,
+    active: !!tier || trial,
+    paidUntil: tier ? user.plan_until : 0,
+    daysLeft: Math.max(0, Math.ceil(((tier ? user.plan_until : user.trial_ends) - now) / day)),
     elapsed: Math.min(1, Math.max(0, (now - started) / (TRIAL_DAYS * day))),
-  } as const;
+  };
 }

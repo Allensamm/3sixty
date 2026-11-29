@@ -196,6 +196,31 @@ CREATE INDEX IF NOT EXISTS hq_reviews_user ON hq_reviews(user_id, submitted DESC
 CREATE INDEX IF NOT EXISTS hq_reviews_queue ON hq_reviews(status, due)
 ;
 
+-- Paid plans (Payoneer). A plan is active while plan_until is in the future.
+ALTER TABLE hq_users ADD COLUMN IF NOT EXISTS plan_tier text
+;
+ALTER TABLE hq_users ADD COLUMN IF NOT EXISTS plan_until bigint NOT NULL DEFAULT 0
+;
+ALTER TABLE hq_users ADD COLUMN IF NOT EXISTS plan_reminded bigint NOT NULL DEFAULT 0
+;
+CREATE TABLE IF NOT EXISTS hq_payments (
+  id text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES hq_users(id) ON DELETE CASCADE,
+  tier text NOT NULL,
+  amount integer NOT NULL,
+  reference text NOT NULL UNIQUE,
+  status text NOT NULL DEFAULT 'pending',
+  created bigint NOT NULL,
+  decided bigint,
+  decided_by text,
+  note text NOT NULL DEFAULT ''
+)
+;
+CREATE INDEX IF NOT EXISTS hq_payments_status ON hq_payments(status, created DESC)
+;
+CREATE INDEX IF NOT EXISTS hq_payments_user ON hq_payments(user_id, created DESC)
+;
+
 -- Supabase publishes the public schema through its REST API. RLS with no policies
 -- closes that path. The app connects as the table owner, which bypasses RLS.
 ALTER TABLE listings ENABLE ROW LEVEL SECURITY;
@@ -221,4 +246,5 @@ ALTER TABLE hq_applications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE hq_activity ENABLE ROW LEVEL SECURITY;
 ALTER TABLE hq_services ENABLE ROW LEVEL SECURITY;
 ALTER TABLE hq_signals ENABLE ROW LEVEL SECURITY;
-ALTER TABLE hq_reviews ENABLE ROW LEVEL SECURITY
+ALTER TABLE hq_reviews ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hq_payments ENABLE ROW LEVEL SECURITY

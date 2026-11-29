@@ -5,7 +5,10 @@ export type User = {
   pass_hash: string;
   created: number;
   trial_ends: number;
-  plan: "trial" | "pro" | "expired";
+  plan: string;
+  plan_tier: string | null;
+  plan_until: number;
+  plan_reminded: number;
   stripe_customer: string | null;
   autopilot: boolean;
   autopilot_min: number;

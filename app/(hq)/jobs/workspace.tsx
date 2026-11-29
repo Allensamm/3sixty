@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import type { Activity, Application, Match, Profile, ResumeDoc, Signal } from "@/lib/hq/types";
 import { ACCEPT } from "@/lib/hq/file-guard";
+import { TIERS } from "@/lib/hq/plans";
 import { checkLocally } from "./cv-local";
 import { CountUp, OrbitMark, Radar as RadarDial, useEntrance, Wordmark } from "../brand";
 import registry from "@/lib/hq/companies.json";
@@ -15,14 +16,14 @@ import registry from "@/lib/hq/companies.json";
 // Names cycled on the radar while a sweep runs (every one of them is on the sweep list).
 const SWEEP_NAMES = (registry as [string, string, string][]).map(([n]) => n).filter((_, i) => i % 3 === 0);
 
-type View = "today" | "matches" | "applications" | "resumes" | "signals" | "profile" | "agent" | "billing" | "queue";
+type View = "today" | "matches" | "applications" | "resumes" | "signals" | "profile" | "agent" | "billing" | "queue" | "payments";
 type Me = {
   user: { id: string; name: string; email: string; plan: string; autopilot: boolean; autopilot_min: number; daily_cap: number; email_apply: boolean; digest: boolean; agent_run: number; admin: boolean; reviewer: boolean };
-  trial: { plan: "trial" | "pro" | "expired"; active: boolean; daysLeft: number; elapsed: number; target: number; days: number; ends: number };
+  trial: { plan: string; paid: boolean; tierName: string; paidUntil: number; active: boolean; daysLeft: number; elapsed: number; target: number; days: number; ends: number };
   profile: (Profile & { cv_name: string; updated: number; ai: boolean }) | null;
-  counts: { delivered: number; waiting: number; today: number; strong: number; applications: number; interviews: number; unread: number; signals: number; resumes: number; reviews_open: number; queue: number };
+  counts: { delivered: number; waiting: number; today: number; strong: number; applications: number; interviews: number; unread: number; signals: number; resumes: number; reviews_open: number; queue: number; payments_pending: number };
   world: { live_boards: number; boards: number; open_roles: number; new_today: number; last_check: number | null };
-  features: { ai: boolean; mail: boolean; billing: boolean; price: string };
+  features: { ai: boolean; mail: boolean; billing: boolean };
 };
 type Resume = { id: string; title: string; role_id: string | null; ai: boolean; created: number; doc?: ResumeDoc; cover_letter?: string };
 type Service = { id: string; label: string; keywords: string[]; checked: number };
@@ -41,6 +42,7 @@ const TITLES: Record<View, string> = {
   today: "Today", matches: "Your matches", applications: "Applications", resumes: "CV studio",
   signals: "Service signals", profile: "My CV & profile", agent: "Agent settings", billing: "Plan & billing",
   queue: "Review queue",
+  payments: "Payments",
 };
 
 async function api<T = unknown>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
@@ -71,7 +73,7 @@ const firstName = (n: string) => n.split(" ")[0] || n;
 
 export type Initial = { view?: string; role?: string; id?: string; upgraded?: boolean };
 export default function Workspace({ initial }: { initial: Initial }) {
-  const [view, setView] = useState<View>(VIEWS.some((x) => x.id === initial.view) || initial.view === "queue" ? (initial.view as View) : "today");
+  const [view, setView] = useState<View>(VIEWS.some((x) => x.id === initial.view) || initial.view === "queue" || initial.view === "payments" ? (initial.view as View) : "today");
   const [me, setMe] = useState<Me | null>(null);
   const [activity, setActivity] = useState<Activity[]>([]);
   const [toast, setToast] = useState(initial.upgraded ? "You’re on Pro. Your agent is now unlimited." : "");
@@ -189,15 +191,26 @@ export default function Workspace({ initial }: { initial: Initial }) {
               <ClipboardCheck />Review queue{me.counts.queue > 0 && <span className="count">{me.counts.queue}</span>}
             </button>
           )}
+          {me.user.admin && (
+            <button className={view === "payments" ? "on" : ""} onClick={() => go("payments")}>
+              <CreditCard />Payments{me.counts.payments_pending > 0 && <span className="count">{me.counts.payments_pending}</span>}
+            </button>
+          )}
           {me.user.admin && <button onClick={() => (location.href = "/gigs")}><Radar />Gigs desk</button>}
         </nav>
         <div className="hq-side-foot">
-          {t.plan !== "pro" && (
+          {t.paid ? (
+            <div className="hq-trial">
+              <b>3sixty {t.tierName}</b>
+              <span>Active · {t.daysLeft} day{t.daysLeft === 1 ? "" : "s"} left</span>
+              {t.daysLeft <= 5 && <button className="hq-btn primary sm" onClick={() => go("billing")}>Renew</button>}
+            </div>
+          ) : (
             <div className="hq-trial">
               <b>{t.active ? `${t.daysLeft} day${t.daysLeft === 1 ? "" : "s"} left in trial` : "Trial ended"}</b>
               <div className="hq-bar"><i style={{ width: Math.min(100, (me.counts.delivered / t.target) * 100) + "%" }} /></div>
               <span>{fmt(me.counts.delivered)} of {t.target} roles delivered</span>
-              <button className="hq-btn primary sm" onClick={() => go("billing")}>Upgrade to Pro</button>
+              <button className="hq-btn primary sm" onClick={() => go("billing")}>See plans</button>
             </div>
           )}
           <div className="hq-me">
@@ -235,6 +248,7 @@ export default function Workspace({ initial }: { initial: Initial }) {
           {view === "agent" && <AgentSettings me={me} refresh={refresh} say={say} runAgent={runAgent} running={running} />}
           {view === "billing" && <Billing me={me} say={say} />}
           {view === "queue" && me.user.reviewer && <ReviewQueue say={say} refresh={refresh} />}
+          {view === "payments" && me.user.admin && <PaymentsAdmin say={say} refresh={refresh} />}
         </div>
       </div>
       {toast && <div className="hq-toast" role="status"><CheckCircle2 />{toast}</div>}
@@ -256,7 +270,7 @@ function Today({ me, activity, go, follow, refresh, say, running }: Common & { a
     <div ref={root} style={{ display: "contents" }}>
       <div className="hq-hero-card hq-rise">
         <div>
-          <span className="hq-kicker">{t.plan === "pro" ? "Pro · always on" : t.active ? `Trial · day ${Math.min(t.days, t.days - t.daysLeft + 1)} of ${t.days}` : "Trial ended"}</span>
+          <span className="hq-kicker">{t.paid ? `${t.tierName} · always on` : t.active ? `Trial · day ${Math.min(t.days, t.days - t.daysLeft + 1)} of ${t.days}` : "Trial ended"}</span>
           <h2>{greeting()}, {firstName(me.user.name)}. {me.counts.today ? `${me.counts.today} new role${me.counts.today > 1 ? "s" : ""} today.` : "Your agent is on it."}</h2>
           <p>
             {t.active
@@ -272,12 +286,12 @@ function Today({ me, activity, go, follow, refresh, say, running }: Common & { a
             <button className="hq-btn" onClick={() => go("resumes")}><Sparkles /> Expert CV review</button>
           </div>
         </div>
-        <div aria-label={t.plan === "pro" ? "Pro agent" : `${me.counts.delivered} of ${t.target} trial roles delivered`} style={{ justifySelf: "end", paddingBottom: running ? 26 : 0 }}>
+        <div aria-label={t.paid ? `${t.tierName} plan` : `${me.counts.delivered} of ${t.target} trial roles delivered`} style={{ justifySelf: "end", paddingBottom: running ? 26 : 0 }}>
           <RadarDial
             value={me.counts.delivered}
-            target={t.plan === "pro" ? null : t.target}
+            target={t.paid ? null : t.target}
             scanning={running}
-            caption={running ? "sweeping now" : t.plan === "pro" ? "Pro agent" : `of ${t.target} roles`}
+            caption={running ? "sweeping now" : t.paid ? `${t.tierName} agent` : `of ${t.target} roles`}
             ticker={SWEEP_NAMES}
           />
         </div>
@@ -969,38 +983,132 @@ function AgentSettings({ me, refresh, say, runAgent, running }: Omit<Common, "go
 }
 
 /* ── Billing ───────────────────────────────────────────────────────────── */
+type Tier = { id: string; name: string; price: number; tagline: string; featured?: boolean; benefits: string[] };
+type PaymentRow = { id: string; tier: string; amount: number; reference: string; status: "pending" | "confirmed" | "rejected"; created: number; decided: number | null; note: string };
 function Billing({ me, say }: { me: Me; say: (m: string) => void }) {
-  const [busy, setBusy] = useState(false);
-  async function go(path: string) {
-    setBusy(true);
-    try { location.href = (await api<{ url: string }>(path, { json: {} })).url; } catch (e) { say(e instanceof Error ? e.message : "Billing unavailable"); setBusy(false); }
-  }
+  const [pay, setPay] = useState<{ link: string; reference: string; amount: number; tier: string } | null>(null);
+  const [busy, setBusy] = useState("");
+  const [history, setHistory] = useState<PaymentRow[]>([]);
   const t = me.trial;
+  useEffect(() => { api<{ payments: PaymentRow[] }>("payments").then((r) => setHistory(r.payments)).catch(() => {}); }, [pay]);
+  async function choose(tier: Tier) {
+    setBusy(tier.id);
+    try { setPay(await api("billing/pay", { json: { tier: tier.id } })); } catch (e) { say(e instanceof Error ? e.message : "Payments unavailable"); } finally { setBusy(""); }
+  }
+  const pending = history.filter((p) => p.status === "pending");
   return (
-    <div className="hq-pricing" style={{ marginTop: 0 }}>
-      <div className={"hq-plan" + (t.plan !== "pro" ? " featured" : "")}>
-        <span className="hq-kicker">Current plan</span>
-        <h3 style={{ marginTop: 10, fontSize: 24 }}>{t.plan === "pro" ? "3sixty Pro" : t.active ? "Free trial" : "Trial ended"}</h3>
-        <p style={{ color: "var(--soft)", lineHeight: 1.6 }}>
-          {t.plan === "pro" ? "Your agent is unlimited and always on." : t.active ? `${t.daysLeft} day${t.daysLeft === 1 ? "" : "s"} left. ${fmt(me.counts.delivered)} of ${t.target} trial roles delivered so far.` : `Your agent is paused with ${fmt(me.counts.waiting)} matched roles waiting.`}
-        </p>
-        {t.plan === "pro" ? (
-          <button className="hq-btn" onClick={() => go("billing/portal")} disabled={busy}>Manage subscription</button>
-        ) : (
-          <button className="hq-btn primary lg" onClick={() => go("billing/checkout")} disabled={busy || !me.features.billing}>{busy ? <LoaderCircle className="hq-spin" /> : <Zap />} Upgrade to Pro · {me.features.price}</button>
-        )}
-        {!me.features.billing && t.plan !== "pro" && <p style={{ fontSize: 13, color: "var(--muted)" }}>Checkout isn’t switched on for this workspace yet.</p>}
+    <div style={{ display: "grid", gap: 22 }}>
+      <div className="hq-hero-card" style={{ gridTemplateColumns: "1fr auto" }}>
+        <div>
+          <span className="hq-kicker">Current plan</span>
+          <h2>{t.paid ? `3sixty ${t.tierName}` : t.active ? "Free trial" : "Trial ended"}</h2>
+          <p style={{ margin: 0 }}>
+            {t.paid ? `Active until ${new Date(t.paidUntil).toDateString()} (${t.daysLeft} day${t.daysLeft === 1 ? "" : "s"} left). Renew any time: new days are added to the end.`
+              : t.active ? `${t.daysLeft} day${t.daysLeft === 1 ? "" : "s"} left. ${fmt(me.counts.delivered)} of ${t.target} trial roles delivered so far.`
+                : `Your agent is paused with ${fmt(me.counts.waiting)} matched roles waiting. Pick a plan to pick up where you left off.`}
+          </p>
+        </div>
+        <span className="hq-chip mint"><ShieldCheck style={{ width: 13 }} /> Pay by card via Payoneer</span>
       </div>
-      <div className="hq-plan">
-        <h3>Pro includes</h3>
-        <ul>
-          <li><Check /> Every strong match, every day, no trial cap</li>
-          <li><Check /> Unlimited headhunter CV rewrites and tailoring</li>
-          <li><Check /> Autopilot applications, up to 25 a day</li>
-          <li><Check /> Service signals for up to five services</li>
-          <li><Check /> Cancel anytime</li>
-        </ul>
+      {pending.length > 0 && (
+        <div className="hq-note">We’re confirming your payment ({pending.map((p) => `${p.reference}, $${p.amount}`).join(" · ")}). Your plan switches on as soon as it’s matched, usually within a few hours.</div>
+      )}
+      <div className="hq-pricing" style={{ gridTemplateColumns: "repeat(3, 1fr)", maxWidth: "none", marginTop: 0 }}>
+        {(TIERS as Tier[]).map((tier) => (
+          <div key={tier.id} className={"hq-plan" + (tier.featured ? " featured" : "")} style={t.plan === tier.id ? { borderColor: "var(--mint)" } : undefined}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <h3>{tier.name}</h3>
+              {t.plan === tier.id ? <span className="hq-chip mint">Your plan</span> : tier.featured ? <span className="hq-chip violet">Most popular</span> : null}
+            </div>
+            <p style={{ color: "var(--muted)", margin: 0, fontSize: 14 }}>{tier.tagline}</p>
+            <div className="price">${tier.price} <small>/ month</small></div>
+            <ul>{tier.benefits.map((b) => <li key={b}><Check />{b}</li>)}</ul>
+            <button className={"hq-btn" + (tier.featured ? " primary" : "")} onClick={() => choose(tier)} disabled={!!busy || !me.features.billing}>
+              {busy === tier.id ? <LoaderCircle className="hq-spin" /> : <CreditCard />} {t.plan === tier.id ? "Renew" : `Choose ${tier.name}`}
+            </button>
+          </div>
+        ))}
       </div>
+      {!me.features.billing && <p style={{ fontSize: 13, color: "var(--muted)", margin: 0 }}>Card payments aren’t switched on for this workspace yet.</p>}
+      {history.length > 0 && (
+        <section className="hq-panel">
+          <div className="hq-panel-head"><h2>Payment history</h2></div>
+          {history.map((p) => (
+            <div key={p.id} className="hq-act" style={{ gridTemplateColumns: "1fr auto", cursor: "default" }}>
+              <div><b>${p.amount} · {p.tier[0].toUpperCase() + p.tier.slice(1)}</b><p>Reference {p.reference} · {new Date(p.created).toDateString()}{p.note ? ` · ${p.note}` : ""}</p></div>
+              <span className={"hq-chip" + (p.status === "confirmed" ? " mint" : p.status === "rejected" ? " coral" : "")}>{p.status === "pending" ? "Confirming" : p.status}</span>
+            </div>
+          ))}
+        </section>
+      )}
+      {pay && (
+        <>
+          <div className="hq-drawer-veil" onClick={() => setPay(null)} />
+          <aside className="hq-drawer" role="dialog" aria-modal="true">
+            <div className="hq-drawer-head"><button className="hq-icon-btn hq-close" onClick={() => setPay(null)} aria-label="Close"><X /></button>
+              <span className="hq-kicker">Pay by card</span><h2>3sixty {pay.tier} · ${pay.amount}/month</h2></div>
+            <div className="hq-drawer-body">
+              <div className="hq-stat" style={{ borderColor: "rgba(115,237,175,.35)" }}>
+                <span>Your payment reference</span>
+                <b style={{ fontFamily: "var(--mono)", letterSpacing: ".06em" }}>{pay.reference}</b>
+                <small>Put this in the payment note so we can match it to your account.</small>
+                <button className="hq-btn sm" style={{ justifySelf: "start" }} onClick={() => { navigator.clipboard.writeText(pay.reference); say("Reference copied"); }}>Copy reference</button>
+              </div>
+              <ol style={{ margin: 0, paddingLeft: 20, color: "var(--soft)", lineHeight: 1.8 }}>
+                <li>Open the secure Payoneer payment page.</li>
+                <li>Pay <b>${pay.amount}</b> by card and paste <b>{pay.reference}</b> in the note.</li>
+                <li>We confirm it and switch your plan on (usually within a few hours). You’ll get a notification.</li>
+              </ol>
+              <a className="hq-btn primary lg" href={pay.link} target="_blank" rel="noreferrer noopener">Pay ${pay.amount} with Payoneer <ExternalLink /></a>
+            </div>
+          </aside>
+        </>
+      )}
+    </div>
+  );
+}
+
+type AdminPayment = PaymentRow & { user_name: string; user_email: string; decided_by: string | null };
+function PaymentsAdmin({ say, refresh }: { say: (m: string) => void; refresh: () => Promise<Me> }) {
+  const [rows, setRows] = useState<AdminPayment[] | null>(null);
+  const load = useCallback(() => api<{ payments: AdminPayment[] }>("admin/payments").then((r) => setRows(r.payments)), []);
+  useEffect(() => { load().catch((e) => say(e.message)); }, [load, say]);
+  async function act(p: AdminPayment, ok: boolean) {
+    try {
+      if (ok) await api("admin/payment/confirm", { json: { id: p.id } });
+      else await api("admin/payment/reject", { json: { id: p.id, note: window.prompt("Reason shown to the customer (optional)") ?? "" } });
+      say(ok ? `Confirmed. ${p.user_name} is on ${p.tier}.` : "Marked as not received. The customer was told.");
+      load(); refresh();
+    } catch (e) { say(e instanceof Error ? e.message : "Failed"); }
+  }
+  if (!rows) return <div className="hq-empty"><LoaderCircle className="hq-spin" /></div>;
+  const open = rows.filter((r) => r.status === "pending");
+  return (
+    <div style={{ display: "grid", gap: 18 }}>
+      <div className="hq-note">Check your Payoneer account for a payment with the reference shown, then confirm it here to switch the customer’s plan on for 30 days.</div>
+      <section className="hq-panel">
+        <div className="hq-panel-head"><h2>Waiting for confirmation</h2></div>
+        {open.length ? open.map((p) => (
+          <div key={p.id} className="hq-act" style={{ gridTemplateColumns: "1fr auto", cursor: "default" }}>
+            <div><b>{p.reference} · ${p.amount} · {p.tier}</b><p>{p.user_name} · {p.user_email} · requested {ago(p.created)} ago</p></div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button className="hq-btn primary sm" onClick={() => act(p, true)}><Check /> Payment received</button>
+              <button className="hq-btn ghost sm" onClick={() => act(p, false)}>Not received</button>
+            </div>
+          </div>
+        )) : <div className="hq-empty"><CreditCard /><p>No payments waiting.</p></div>}
+      </section>
+      {rows.length > open.length && (
+        <section className="hq-panel">
+          <div className="hq-panel-head"><h2>Last 30 days</h2></div>
+          {rows.filter((r) => r.status !== "pending").map((p) => (
+            <div key={p.id} className="hq-act" style={{ gridTemplateColumns: "1fr auto", cursor: "default" }}>
+              <div><b>{p.reference} · ${p.amount} · {p.tier}</b><p>{p.user_name} · {p.status} by {p.decided_by}</p></div>
+              <span className={"hq-chip" + (p.status === "confirmed" ? " mint" : " coral")}>{p.status}</span>
+            </div>
+          ))}
+        </section>
+      )}
     </div>
   );
 }

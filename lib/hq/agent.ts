@@ -3,6 +3,7 @@ import { trialState } from "./auth";
 import { aiCoverLetter, aiEnabled } from "./ai";
 import { discover } from "./discovery";
 import { mailEnabled, sendMail } from "./mail";
+import { renewalReminders } from "./payments";
 import { score, titlePatterns } from "./match";
 import { templateCoverLetter } from "./profile";
 import type { Profile, Role, User } from "./types";
@@ -10,7 +11,6 @@ import type { Profile, Role, User } from "./types";
 const day = 86_400_000;
 export const TRIAL_TARGET = 100;
 const FIRST_DROP = 15;
-const PRO_DAILY = 60;
 
 export async function activity(db: Database, userId: string, kind: string, title: string, body = "", link = "") {
   await db`INSERT INTO hq_activity(id,user_id,kind,title,body,link,created)
@@ -24,7 +24,7 @@ export async function activity(db: Database, userId: string, kind: string, title
 function allowance(user: User, delivered: number, deliveredToday: number, now: number) {
   const t = trialState(user, now);
   if (!t.active) return 0;
-  if (t.plan === "pro") return Math.max(0, PRO_DAILY - deliveredToday);
+  if (t.paid) return Math.max(0, t.limits.matchesPerDay - deliveredToday);
   const target = Math.min(TRIAL_TARGET, FIRST_DROP + Math.floor((TRIAL_TARGET - FIRST_DROP) * t.elapsed));
   return Math.max(0, target - delivered);
 }
@@ -106,7 +106,9 @@ export async function runAgent(db: Database, user: User, opts: { rescore?: boole
     prepared = 0;
   if (user.autopilot && trialState(user, now).active) {
     const [{ n }] = await db`SELECT COUNT(*) AS n FROM hq_applications WHERE user_id=${user.id} AND by_agent AND created>${now - day}`;
-    const room = Math.min(Math.max(0, user.daily_cap - n), opts.maxLetters ?? 5);
+    // The user's own daily limit, capped by what their plan includes.
+    const cap = Math.min(user.daily_cap, trialState(user, now).limits.autopilotPerDay);
+    const room = Math.min(Math.max(0, cap - n), opts.maxLetters ?? 5);
     if (room > 0) {
       const picks = (await db`SELECT r.* FROM hq_matches m JOIN hq_roles r ON r.id=m.role_id
         WHERE m.user_id=${user.id} AND m.delivered IS NOT NULL AND m.status='new' AND r.open AND m.score>=${user.autopilot_min}
@@ -181,7 +183,7 @@ export async function runAll(db: Database, budgetMs = 270_000) {
   const started = Date.now();
   const scan = await discover(db, { budgetMs: Math.floor(budgetMs * 0.6) });
   const users = (await db`SELECT u.* FROM hq_users u JOIN hq_profiles p ON p.user_id=u.id
-    WHERE (u.plan='pro' OR u.trial_ends>${started}) ORDER BY u.agent_run LIMIT 500`) as User[];
+    WHERE (u.plan_until>${started} OR u.trial_ends>${started}) ORDER BY u.agent_run LIMIT 500`) as User[];
   let ran = 0;
   for (const u of users) {
     if (Date.now() - started > budgetMs) break;
@@ -192,5 +194,6 @@ export async function runAll(db: Database, budgetMs = 270_000) {
       console.error("Agent run failed for a user", e instanceof Error ? e.message : e);
     }
   }
-  return { scan, users: ran, of: users.length };
+  const reminders = await renewalReminders(db).catch(() => 0);
+  return { scan, users: ran, of: users.length, reminders };
 }

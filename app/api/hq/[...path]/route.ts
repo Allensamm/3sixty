@@ -5,7 +5,7 @@ import {
 } from "@/lib/hq/auth";
 import { activity, apply, ensureRoles, runAgent, runAll, TRIAL_TARGET } from "@/lib/hq/agent";
 import { aiEnabled, aiProfile, aiResume } from "@/lib/hq/ai";
-import { billingEnabled, checkoutUrl, handleStripeEvent, PRICE_LABEL, portalUrl, verifyStripe } from "@/lib/hq/billing";
+import { confirmPayment, myPayments, PaymentError, paymentQueue, paymentsEnabled, rejectPayment, requestPayment } from "@/lib/hq/payments";
 import { readable } from "@/lib/hq/cv-text";
 import { intake, IntakeError, safeName } from "@/lib/hq/cv-intake";
 import { cancelReview, claim, deliver, isReviewer, listReviews, queue, REVIEW_HOURS, ReviewError, reviewFile, submitReview } from "@/lib/hq/reviews";
@@ -99,7 +99,8 @@ async function GETroute(req: Request, path: string[], db: Database) {
       (SELECT COUNT(*) FROM hq_signals WHERE user_id=${user.id} AND status='new') AS signals,
       (SELECT COUNT(*) FROM hq_resumes WHERE user_id=${user.id}) AS resumes,
       (SELECT COUNT(*) FROM hq_reviews WHERE user_id=${user.id} AND status IN ('submitted','in_review')) AS reviews_open,
-      (SELECT COUNT(*) FROM hq_reviews WHERE ${isReviewer(user)} AND status IN ('submitted','in_review')) AS queue`;
+      (SELECT COUNT(*) FROM hq_reviews WHERE ${isReviewer(user)} AND status IN ('submitted','in_review')) AS queue,
+      (SELECT COUNT(*) FROM hq_payments WHERE ${isAdmin(user)} AND status='pending') AS payments_pending`;
     return json({
       user: {
         id: user.id, name: user.name, email: user.email, plan: user.plan, autopilot: user.autopilot,
@@ -110,7 +111,7 @@ async function GETroute(req: Request, path: string[], db: Database) {
       profile: profile ? { ...profile.doc, cv_name: profile.cv_name, updated: profile.updated, ai: profile.ai } : null,
       counts: c,
       world: await discoveryStats(db),
-      features: { ai: aiEnabled(), mail: mailEnabled(), billing: billingEnabled(), price: PRICE_LABEL },
+      features: { ai: aiEnabled(), mail: mailEnabled(), billing: paymentsEnabled() },
     });
   }
   if (route === "matches") {
@@ -161,7 +162,12 @@ async function GETroute(req: Request, path: string[], db: Database) {
     if (!f?.b64) throw new HttpError(404, "No CV file stored");
     return download(Buffer.from(f.b64, "base64"), f.cv_name, f.cv_mime);
   }
-  if (route === "reviews") return json({ reviews: await listReviews(db, user), hours: REVIEW_HOURS });
+  if (route === "reviews") return json({ reviews: await listReviews(db, user), hours: trialState(user).limits.reviewHours ?? REVIEW_HOURS });
+  if (route === "payments") return json({ payments: await myPayments(db, user) });
+  if (route === "admin/payments") {
+    if (!isAdmin(user)) throw new HttpError(403, "Admins only");
+    return json({ payments: await paymentQueue(db) });
+  }
   if (route === "review/file") {
     const which = url.searchParams.get("which") === "result" ? "result" : "cv";
     const f = await reviewFile(db, user, url.searchParams.get("id") || "", which);
@@ -178,12 +184,6 @@ async function GETroute(req: Request, path: string[], db: Database) {
 async function POSTroute(req: Request, path: string[], db: Database) {
   const route = path.join("/"),
     url = new URL(req.url);
-  if (route === "stripe/webhook") {
-    const raw = await req.text();
-    if (!verifyStripe(raw, req.headers.get("stripe-signature"))) throw new HttpError(400, "Bad signature");
-    await handleStripeEvent(db, JSON.parse(raw));
-    return json({ received: true });
-  }
   if (route === "cron") return GETroute(req, path, db);
   const origin = req.headers.get("origin");
   if (origin && origin !== url.origin) throw new HttpError(403, "Cross-origin request rejected");
@@ -363,7 +363,8 @@ async function POSTroute(req: Request, path: string[], db: Database) {
       .filter((k): k is string => typeof k === "string").map((k) => k.trim().slice(0, 40)).filter((k) => k.length >= 3).slice(0, 6);
     if (!keywords.length) throw new HttpError(400, "Add at least one keyword");
     const [{ n }] = await db`SELECT COUNT(*) AS n FROM hq_services WHERE user_id=${user.id}`;
-    if (n >= 5) throw new HttpError(400, "Up to five services per account");
+    const max = trialState(user).limits.services;
+    if (n >= max) throw new HttpError(402, `Your plan watches up to ${max} service${max > 1 ? "s" : ""}. Upgrade to add more.`);
     await db`INSERT INTO hq_services(id,user_id,label,keywords,created) VALUES(${crypto.randomUUID()},${user.id},${label},${JSON.stringify(keywords)}::jsonb,${Date.now()})`;
     const scan = await scanSignals(db, user.id);
     return json({ ok: true, found: scan.found });
@@ -392,11 +393,21 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     await db`UPDATE hq_activity SET read=true WHERE user_id=${user.id} AND NOT read`;
     return json({ ok: true });
   }
-  if (route === "billing/checkout") {
-    if (!billingEnabled()) throw new HttpError(503, "Billing is not configured yet");
-    return json({ url: await checkoutUrl(user, url.origin) });
+  if (route === "billing/pay") {
+    const v = await body(req);
+    return json(await requestPayment(db, user, str(v.tier, 20, 1)));
   }
-  if (route === "billing/portal") return json({ url: await portalUrl(user, url.origin) });
+  if (route === "admin/payment/confirm") {
+    if (!isAdmin(user)) throw new HttpError(403, "Admins only");
+    const v = await body(req);
+    return json(await confirmPayment(db, user, str(v.id, 64, 1)));
+  }
+  if (route === "admin/payment/reject") {
+    if (!isAdmin(user)) throw new HttpError(403, "Admins only");
+    const v = await body(req);
+    await rejectPayment(db, user, str(v.id, 64, 1), typeof v.note === "string" ? v.note.trim().slice(0, 300) : "");
+    return json({ ok: true });
+  }
   if (route === "review") {
     const form = await req.formData().catch(() => null);
     if (!form) throw new HttpError(400, "Invalid request");
@@ -437,7 +448,7 @@ async function handle(req: Request, ctx: { params: Promise<{ path: string[] }> }
   try {
     return await fn(req, (await ctx.params).path, getDatabase());
   } catch (e) {
-    if (e instanceof HttpError || e instanceof IntakeError || e instanceof ReviewError) return json({ error: e.message }, e.status);
+    if (e instanceof HttpError || e instanceof IntakeError || e instanceof ReviewError || e instanceof PaymentError) return json({ error: e.message }, e.status);
     console.error("3sixty API error", e);
     return json({ error: "Something went wrong on our side. Please try again." }, 500);
   }

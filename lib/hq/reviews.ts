@@ -5,6 +5,7 @@ import type { Intake } from "./cv-intake";
 import { mailEnabled, sendMail } from "./mail";
 import type { User } from "./types";
 
+/** Turnaround shown before sign-up and to trial users. Paid plans use their own (48/24/12 hours). */
 export const REVIEW_HOURS = 24;
 const hour = 3_600_000;
 
@@ -50,8 +51,13 @@ export async function submitReview(db: Database, user: User, file: Intake | null
   if (open) throw new ReviewError(409, "You already have a review in progress. We'll notify you when it's back.");
   if (t.plan === "trial") {
     const [used] = await db`SELECT 1 FROM hq_reviews WHERE user_id=${user.id} AND status<>'cancelled'`;
-    if (used) throw new ReviewError(402, "Your trial includes one expert review. Upgrade to Pro for more.");
+    if (used) throw new ReviewError(402, "Your trial includes one expert review. Choose a plan for more.");
+  } else {
+    const [{ n }] = await db`SELECT COUNT(*) AS n FROM hq_reviews WHERE user_id=${user.id} AND status<>'cancelled' AND submitted>${Date.now() - 30 * 86_400_000}`;
+    if (n >= t.limits.reviewsPerMonth)
+      throw new ReviewError(402, `${t.tierName} includes ${t.limits.reviewsPerMonth} expert review${t.limits.reviewsPerMonth > 1 ? "s" : ""} every 30 days. Upgrade for more.`);
   }
+  const hours = t.limits.reviewHours;
   let cv = file ? { name: file.name, mime: file.mime, hex: file.bytes.toString("hex") } : null;
   if (!cv) {
     const [p] = await db`SELECT cv_name,cv_mime,encode(cv_file,'hex') AS hex FROM hq_profiles WHERE user_id=${user.id}`;
@@ -61,14 +67,14 @@ export async function submitReview(db: Database, user: User, file: Intake | null
   const now = Date.now(),
     id = crypto.randomUUID();
   await db`INSERT INTO hq_reviews(id,user_id,target_role,notes,cv_name,cv_mime,cv_file,submitted,due)
-    VALUES(${id},${user.id},${targetRole},${notes},${cv.name},${cv.mime},decode(${cv.hex},'hex'),${now},${now + REVIEW_HOURS * hour})`;
+    VALUES(${id},${user.id},${targetRole},${notes},${cv.name},${cv.mime},decode(${cv.hex},'hex'),${now},${now + hours * hour})`;
   await activity(db, user.id, "resume", "Your CV is with our expert reviewers",
-    `A recruiter will return an ATS-optimized CV within ${REVIEW_HOURS} hours${targetRole ? ` for ${targetRole} roles` : ""}.`, "/jobs?view=resumes");
+    `A recruiter will return an ATS-optimized CV within ${hours} hours${targetRole ? ` for ${targetRole} roles` : ""}.`, "/jobs?view=resumes");
   if (mailEnabled())
     for (const to of reviewerEmails())
       await sendMail({
         to,
-        subject: `New CV review · due in ${REVIEW_HOURS}h · ${user.name}`,
+        subject: `New CV review · due in ${hours}h · ${t.tierName} · ${user.name}`,
         text: `${user.name} (${user.email}) submitted a CV for expert review.\nTarget: ${targetRole || "not specified"}\nNotes: ${notes || "none"}\n\nOpen the review queue: /jobs?view=queue`,
       }).catch((e) => console.warn("Reviewer alert failed", e instanceof Error ? e.message : e));
   return id;
