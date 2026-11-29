@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity as ActivityIcon, ArrowRight, Bell, Bookmark, Bot, BriefcaseBusiness, Check, CheckCircle2,
+  Activity as ActivityIcon, ArrowRight, BadgeCheck, Bell, Bookmark, Bot, BriefcaseBusiness, Check, CheckCircle2,
   ClipboardCheck, Clock, CreditCard, Download, ExternalLink, ShieldCheck, UserCheck, FileText, Globe2, Home, LoaderCircle, LogOut, MapPin, Megaphone, Menu,
   Plus, Printer, RefreshCw, ScanSearch, Search, Send, Sparkles, Target, Trash2, Upload, X, Zap,
 } from "lucide-react";
@@ -23,6 +23,9 @@ type Me = {
   counts: { delivered: number; waiting: number; today: number; strong: number; applications: number; interviews: number; unread: number; signals: number; resumes: number; reviews_open: number; queue: number; payments_pending: number };
   world: { live_boards: number; boards: number; open_roles: number; new_today: number; last_check: number | null };
   features: { ai: boolean; mail: boolean; billing: boolean };
+  cover: { name: string } | null;
+  ready: boolean;
+  perfect_per_day: number;
 };
 type Resume = { id: string; title: string; role_id: string | null; ai: boolean; created: number; doc?: ResumeDoc; cover_letter?: string };
 type Service = { id: string; label: string; keywords: string[]; checked: number };
@@ -539,6 +542,7 @@ function Matches({ me, openRole, setOpenRole, go, say, refresh, setResumeId }: C
                   <Score s={r.score} />
                 </div>
                 <div className="hq-reasons">
+                  {r.perfect && <span className="hq-chip gold" title={r.verified ? `Checked with the employer ${ago(r.verified)} ago` : undefined}><BadgeCheck style={{ width: 12 }} />100% fit · hiring now</span>}
                   {r.remote && <span className="hq-chip mint">Remote</span>}
                   <span className="hq-chip"><MapPin style={{ width: 12 }} />{r.location.length > 34 ? r.location.slice(0, 34) + "…" : r.location}</span>
                   {r.salary && <span className="hq-chip coral">{r.salary}</span>}
@@ -904,6 +908,55 @@ function ChipEditor({ label, values, onChange, placeholder }: { label: string; v
     </div>
   );
 }
+/** CV + cover letter = application-ready: only 100% fits, verified as hiring, up to 10 a day. */
+function ReadyPanel({ me, refresh, say }: { me: Me; refresh: () => Promise<Me>; say: (m: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  async function send(fd: FormData) {
+    setBusy(true);
+    try { await api("cover-letter", { body: fd }); await refresh(); setOpen(false); setText(""); say(fd.get("clear") ? "Cover letter removed" : "Cover letter saved. You're application-ready."); }
+    catch (e) { say(e instanceof Error ? e.message : "Couldn't save the cover letter"); } finally { setBusy(false); }
+  }
+  async function upload(f: File) {
+    const local = await checkLocally(f).catch(() => ({ ok: false as const, reason: "That file couldn't be checked safely. Try exporting it to PDF." }));
+    if (!local.ok) return say(local.reason);
+    const fd = new FormData(); fd.append("file", f); if (local.text) fd.append("clientText", local.text.slice(0, 50_000));
+    await send(fd);
+  }
+  const steps = [
+    { done: !!me.profile, label: "CV on file", hint: me.profile ? me.profile.cv_name : "Upload your CV" },
+    { done: me.ready, label: "Cover letter", hint: me.cover ? me.cover.name : me.ready ? "Written with 3sixty" : "Upload yours, or have 3sixty write one for a role" },
+  ];
+  return (
+    <section className={"hq-panel hq-ready" + (me.ready ? " on" : "")} style={{ gridColumn: "1 / -1" }}>
+      <div className="hq-ready-main">
+        <span className="hq-ready-icon">{me.ready ? <BadgeCheck /> : <Target />}</span>
+        <div>
+          <h2>{me.ready ? "Application-ready: 100% fits only" : "Get application-ready"}</h2>
+          <p>{me.ready
+            ? `Your agent now sends only roles you match on every point (title, seniority, location, skills, freshness), each checked with the employer as hiring right now. Up to ${me.perfect_per_day} a day.`
+            : `Add a cover letter and your agent switches to precision mode: only roles you match 100%, verified as still hiring, up to ${me.perfect_per_day} a day.`}</p>
+          <div className="hq-ready-steps">{steps.map((s) => <span key={s.label} className={s.done ? "done" : ""}>{s.done ? <CheckCircle2 /> : <Clock />}<b>{s.label}</b><small>{s.hint}</small></span>)}</div>
+        </div>
+        <div className="hq-ready-acts">
+          <button className="hq-btn sm" onClick={() => fileRef.current?.click()} disabled={busy || !me.profile}>{busy ? <LoaderCircle className="hq-spin" /> : <Upload />} {me.cover ? "Replace cover letter" : "Upload cover letter"}</button>
+          <button className="hq-btn ghost sm" onClick={() => setOpen(!open)} disabled={!me.profile}>Paste instead</button>
+          {me.cover && <button className="hq-btn ghost sm" onClick={() => { const fd = new FormData(); fd.append("clear", "1"); void send(fd); }}>Remove</button>}
+        </div>
+      </div>
+      {open && (
+        <div className="hq-panel-body" style={{ display: "grid", gap: 10 }}>
+          <textarea className="hq-input" rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste your cover letter. Your agent adapts it for each role you apply to." />
+          <button className="hq-btn primary sm" style={{ justifySelf: "start" }} disabled={busy || text.trim().length < 120} onClick={() => { const fd = new FormData(); fd.append("text", text); void send(fd); }}><Check /> Save cover letter</button>
+        </div>
+      )}
+      <input ref={fileRef} type="file" hidden accept=".pdf,.docx,.doc,.txt,.rtf,.odt,.md" onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ""; }} />
+    </section>
+  );
+}
+
 function ProfileView({ me, refresh, say, go }: Common) {
   const [p, setP] = useState(me.profile);
   const [busy, setBusy] = useState(false);
@@ -918,6 +971,7 @@ function ProfileView({ me, refresh, say, go }: Common) {
   }
   return (
     <div className="hq-grid-2">
+      <ReadyPanel me={me} refresh={refresh} say={say} />
       <section className="hq-panel">
         <div className="hq-panel-head"><Target style={{ width: 17, color: "var(--mint)" }} /><h2>What your agent hunts for</h2><div className="right"><button className="hq-btn primary sm" onClick={save} disabled={busy}>{busy ? <LoaderCircle className="hq-spin" /> : <Check />} Save & re-score</button></div></div>
         <div className="hq-panel-body" style={{ display: "grid", gap: 20 }}>

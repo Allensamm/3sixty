@@ -1,10 +1,11 @@
 import type { Database } from "@/db/postgres";
+import { checkLive, resetLiveCache } from "./live-check";
 import { trialState } from "./auth";
 import { aiCoverLetter, aiEnabled } from "./ai";
 import { discover } from "./discovery";
 import { mailEnabled, sendMail } from "./mail";
 import { renewalReminders } from "./payments";
-import { score, titlePatterns } from "./match";
+import { perfectFit, score, titlePatterns } from "./match";
 import { templateCoverLetter } from "./profile";
 import type { Profile, Role, User } from "./types";
 
@@ -27,6 +28,42 @@ function allowance(user: User, delivered: number, deliveredToday: number, now: n
   if (t.paid) return Math.max(0, t.limits.matchesPerDay - deliveredToday);
   const target = Math.min(TRIAL_TARGET, FIRST_DROP + Math.floor((TRIAL_TARGET - FIRST_DROP) * t.elapsed));
   return Math.max(0, target - delivered);
+}
+
+/** Ready to apply: a CV on file plus a cover letter (written with 3sixty or uploaded). */
+export const PERFECT_PER_DAY = 10;
+export async function applicationReady(db: Database, userId: string) {
+  const [r] = await db`SELECT
+    EXISTS (SELECT 1 FROM hq_profiles WHERE user_id=${userId}) AS cv,
+    EXISTS (SELECT 1 FROM hq_profiles WHERE user_id=${userId} AND length(cover_letter)>80)
+      OR EXISTS (SELECT 1 FROM hq_resumes WHERE user_id=${userId} AND length(cover_letter)>80)
+      OR EXISTS (SELECT 1 FROM hq_applications WHERE user_id=${userId} AND length(cover_letter)>80) AS letter`;
+  return !!(r?.cv && r?.letter);
+}
+
+async function deliverPerfect(db: Database, userId: string, profile: Profile, n: number, now: number) {
+  if (n <= 0) return [];
+  resetLiveCache();
+  const cands = (await db`SELECT r.*, m.score FROM hq_matches m JOIN hq_roles r ON r.id=m.role_id
+    WHERE m.user_id=${userId} AND m.delivered IS NULL AND r.open AND m.score>=70
+    ORDER BY m.score DESC, r.posted DESC LIMIT 80`) as (Role & { score: number })[];
+  const fits = cands.map((r) => ({ r, fit: perfectFit(profile, r, now) })).filter((x) => x.fit.ok) as { r: Role & { score: number }; fit: { ok: true; reasons: string[] } }[];
+  const out: { role_id: string; score: number; title: string; company: string }[] = [];
+  // Check live status six at a time, stopping once the day's allowance is filled.
+  for (let i = 0; i < fits.length && out.length < n; i += 6) {
+    const batch = fits.slice(i, i + 6);
+    const live = await Promise.all(batch.map((x) => checkLive(x.r)));
+    for (let j = 0; j < batch.length && out.length < n; j++) {
+      const { r, fit } = batch[j];
+      if (live[j] === "closed") { await db`UPDATE hq_roles SET open=false,updated=${now} WHERE id=${r.id}`; continue; }
+      if (live[j] !== "open") continue; // couldn't confirm: hold it back rather than risk a dead posting
+      const reasons = [...fit.reasons, "Hiring right now: checked with the employer"];
+      await db`UPDATE hq_matches SET delivered=${now},perfect=true,verified=${now},score=100,reasons=${JSON.stringify(reasons)}::jsonb
+        WHERE user_id=${userId} AND role_id=${r.id} AND delivered IS NULL`;
+      out.push({ role_id: r.id, score: 100, title: r.title, company: r.company });
+    }
+  }
+  return out;
 }
 
 export async function runAgent(db: Database, user: User, opts: { rescore?: boolean; maxLetters?: number } = {}) {
@@ -80,7 +117,11 @@ export async function runAgent(db: Database, user: User, opts: { rescore?: boole
     COUNT(*) FILTER (WHERE delivered>${now - day}) AS today FROM hq_matches WHERE user_id=${user.id}`;
   const quota = allowance(user, counts.total, counts.today, now);
   let delivered: { role_id: string; score: number; title: string; company: string }[] = [];
-  if (quota > 0) {
+  const ready = await applicationReady(db, user.id);
+  if (ready && quota > 0) {
+    // Application-ready: only 100% fits that are verified as hiring right now, at most 10 a day.
+    delivered = await deliverPerfect(db, user.id, profile, Math.min(quota, PERFECT_PER_DAY - Number(counts.today)), now);
+  } else if (quota > 0) {
     const pick = async (min: number, n: number) =>
       (await db`UPDATE hq_matches m SET delivered=${now} FROM hq_roles r
         WHERE m.role_id=r.id AND m.user_id=${user.id} AND (m.user_id,m.role_id) IN (
@@ -96,7 +137,9 @@ export async function runAgent(db: Database, user: User, opts: { rescore?: boole
   if (delivered.length) {
     delivered.sort((a, b) => b.score - a.score);
     const top = delivered.slice(0, 3).map((d) => `${d.title} at ${d.company}`).join(" · ");
-    await activity(db, user.id, "match", `${delivered.length} new role${delivered.length > 1 ? "s" : ""} matched to your CV`, top, "/jobs?view=matches");
+    await activity(db, user.id, "match", ready
+      ? `${delivered.length} role${delivered.length > 1 ? "s" : ""} you match 100%, hiring right now`
+      : `${delivered.length} new role${delivered.length > 1 ? "s" : ""} matched to your CV`, top, "/jobs?view=matches");
     for (const d of delivered.filter((d) => d.score >= 85).slice(0, 3))
       await activity(db, user.id, "strong", `Strong match · ${d.score}%`, `${d.title} at ${d.company}`, "/jobs?view=matches&role=" + encodeURIComponent(d.role_id));
   }

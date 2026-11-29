@@ -76,6 +76,8 @@ export type Match = Role & {
   delivered: number | null;
   status: "new" | "saved" | "dismissed" | "applied";
   application: string | null;
+  perfect?: boolean;
+  verified?: number | null;
 };
 
 export type ResumeDoc = {

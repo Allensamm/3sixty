@@ -576,3 +576,20 @@
 .hq-locked p { margin: 0; color: var(--soft); line-height: 1.6; }
 .hq-locked small { color: var(--muted); }
 .hq-locked-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
+
+/* Application-ready panel (CV + cover letter → 100% fits only) */
+.hq-ready { border-color: var(--line-2); }
+.hq-ready.on { border-color: rgba(246, 200, 95, .45); background: radial-gradient(600px 160px at 0 0, rgba(246, 200, 95, .08), transparent), var(--surface); }
+.hq-ready-main { display: grid; grid-template-columns: auto 1fr auto; gap: 16px; align-items: start; padding: 18px 20px; }
+.hq-ready-icon { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; background: var(--mint-dim); color: var(--mint); }
+.hq-ready.on .hq-ready-icon { background: rgba(246, 200, 95, .14); color: var(--gold); }
+.hq-ready-icon svg { width: 22px; height: 22px; }
+.hq-ready h2 { margin: 0; font-size: 17px; }
+.hq-ready p { margin: 6px 0 0; color: var(--soft); font-size: 14px; line-height: 1.55; max-width: 720px; }
+.hq-ready-steps { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.hq-ready-steps span { display: grid; grid-template-columns: auto 1fr; column-gap: 7px; align-items: center; padding: 8px 12px; border-radius: 11px; border: 1px solid var(--line-2); font-size: 13px; }
+.hq-ready-steps span svg { width: 15px; height: 15px; color: var(--muted); grid-row: span 2; }
+.hq-ready-steps span.done svg { color: var(--mint); }
+.hq-ready-steps small { color: var(--muted); font-size: 12px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hq-ready-acts { display: grid; gap: 6px; justify-items: end; }
+@media (max-width: 760px) { .hq-ready-main { grid-template-columns: 1fr; } .hq-ready-acts { justify-items: start; } }

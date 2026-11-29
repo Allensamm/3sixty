@@ -98,3 +98,39 @@ export function score(p: Profile, r: Role, now = Date.now()): { score: number; r
   if (r.salary) reasons.push(r.salary);
   return { score: Math.max(0, Math.min(99, Math.round(total))), reasons };
 }
+
+/**
+ * The strict "100% fit" test used once a user is application-ready (CV + cover letter).
+ * Every check must pass; the reasons list one line per check.
+ */
+export function perfectFit(p: Profile, r: Role, now = Date.now()): { ok: true; reasons: string[] } | { ok: false; failed: string } {
+  const reasons: string[] = [];
+  // 1. Title: the posting is one of their target titles (all words, or the exact phrase).
+  const rt = new Set(tokens(r.title));
+  const target = p.targetTitles.slice(0, 8).find((t) => {
+    const tt = tokens(t);
+    return tt.length > 0 && (r.title.toLowerCase().includes(t.toLowerCase()) || tt.every((w) => rt.has(w)));
+  });
+  if (!target) return { ok: false, failed: "title" };
+  reasons.push(`Exactly your target role: ${target}`);
+  // 2. Seniority: their level, or one step below. Never a stretch above it.
+  const mine = level[p.seniority], theirs = roleLevel(r.title);
+  if (theirs > mine || mine - theirs > 1) return { ok: false, failed: "seniority" };
+  reasons.push("Right seniority for your experience");
+  // 3. Where: remote when they want remote, otherwise in one of their locations.
+  const where = r.location.toLowerCase();
+  const local = p.locations.find((l) => l.length > 1 && where.includes(l.toLowerCase()));
+  if (p.workMode === "remote" && !r.remote) return { ok: false, failed: "location" };
+  if (!r.remote && !local && p.workMode !== "any") return { ok: false, failed: "location" };
+  if (!r.remote && !local && p.locations.length) return { ok: false, failed: "location" };
+  reasons.push(r.remote ? "Remote, as you want" : `Based in ${local ?? r.location}`);
+  // 4. Skills: at least three of theirs appear in the posting (all of them if they list fewer).
+  const text = (r.title + " " + r.department + " " + r.detail).toLowerCase();
+  const hits = p.skills.filter((s) => s.length > 1 && new RegExp("(?:^|[^a-z0-9+#.])" + esc(s.toLowerCase()) + "(?![a-z0-9+#])").test(text));
+  if (hits.length < Math.min(3, Math.max(1, p.skills.length))) return { ok: false, failed: "skills" };
+  reasons.push(`Asks for your skills: ${hits.slice(0, 5).join(", ")}${hits.length > 5 ? ` +${hits.length - 5} more` : ""}`);
+  // 5. Fresh: posted in the last 30 days.
+  if (r.posted && now - r.posted > 30 * 86_400_000) return { ok: false, failed: "age" };
+  if (r.salary) reasons.push(r.salary);
+  return { ok: true, reasons };
+}

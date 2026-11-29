@@ -305,3 +305,13 @@ CREATE TABLE IF NOT EXISTS hq_gig_cache (
 ALTER TABLE hq_gig_profiles ENABLE ROW LEVEL SECURITY
 ;
 ALTER TABLE hq_gig_cache ENABLE ROW LEVEL SECURITY
+;
+
+-- Application-ready mode: a user's own cover letter, and perfect-fit matches verified as still hiring.
+ALTER TABLE hq_profiles ADD COLUMN IF NOT EXISTS cover_letter text NOT NULL DEFAULT ''
+;
+ALTER TABLE hq_profiles ADD COLUMN IF NOT EXISTS cover_name text
+;
+ALTER TABLE hq_matches ADD COLUMN IF NOT EXISTS perfect boolean NOT NULL DEFAULT false
+;
+ALTER TABLE hq_matches ADD COLUMN IF NOT EXISTS verified bigint

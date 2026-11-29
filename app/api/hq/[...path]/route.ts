@@ -3,7 +3,7 @@ import {
   clearFailures, createSession, currentUser, destroySession, hashPassword, isAdmin,
   isCron, recordFailure, throttled, trialState, TRIAL_DAYS, verifyPassword,
 } from "@/lib/hq/auth";
-import { activity, apply, ensureRoles, runAgent, runAll, TRIAL_TARGET } from "@/lib/hq/agent";
+import { activity, applicationReady, apply, ensureRoles, PERFECT_PER_DAY, runAgent, runAll, TRIAL_TARGET } from "@/lib/hq/agent";
 import { aiEnabled, aiProfile, aiResume } from "@/lib/hq/ai";
 import { confirmPayment, myPayments, PaymentError, paymentQueue, paymentsEnabled, rejectPayment, requestPayment } from "@/lib/hq/payments";
 import { readable } from "@/lib/hq/cv-text";
@@ -90,7 +90,7 @@ async function GETroute(req: Request, path: string[], db: Database) {
   const now = Date.now();
   if (route === "me") {
     if (now - (user.last_seen || 0) > 5 * 60_000) await db`UPDATE hq_users SET last_seen=${now} WHERE id=${user.id}`;
-    const [profile] = await db`SELECT doc,cv_name,updated,ai FROM hq_profiles WHERE user_id=${user.id}`;
+    const [profile] = await db`SELECT doc,cv_name,updated,ai,cover_name,length(cover_letter) AS cover_len FROM hq_profiles WHERE user_id=${user.id}`;
     const [c] = await db`SELECT
       (SELECT COUNT(*) FROM hq_matches WHERE user_id=${user.id} AND delivered IS NOT NULL) AS delivered,
       (SELECT COUNT(*) FROM hq_matches WHERE user_id=${user.id} AND delivered IS NULL) AS waiting,
@@ -112,6 +112,9 @@ async function GETroute(req: Request, path: string[], db: Database) {
       },
       trial: { ...trialState(user, now), target: TRIAL_TARGET, days: TRIAL_DAYS, ends: user.trial_ends },
       profile: profile ? { ...profile.doc, cv_name: profile.cv_name, updated: profile.updated, ai: profile.ai } : null,
+      cover: profile && profile.cover_len > 80 ? { name: profile.cover_name || "Your cover letter" } : null,
+      ready: await applicationReady(db, user.id),
+      perfect_per_day: PERFECT_PER_DAY,
       counts: c,
       world: await discoveryStats(db),
       features: { ai: aiEnabled(), mail: mailEnabled(), billing: paymentsEnabled() },
@@ -123,7 +126,7 @@ async function GETroute(req: Request, path: string[], db: Database) {
     const q = (url.searchParams.get("q") || "").slice(0, 100);
     const remote = url.searchParams.get("remote") === "1";
     const status = view === "saved" ? "saved" : view === "applied" ? "applied" : view === "dismissed" ? "dismissed" : "new";
-    const rows = await db`SELECT r.*,m.score,m.reasons,m.delivered,m.status,a.status AS application
+    const rows = await db`SELECT r.*,m.score,m.reasons,m.delivered,m.status,m.perfect,m.verified,a.status AS application
       FROM hq_matches m JOIN hq_roles r ON r.id=m.role_id
       LEFT JOIN hq_applications a ON a.user_id=m.user_id AND a.role_id=m.role_id
       WHERE m.user_id=${user.id} AND m.delivered IS NOT NULL AND m.status=${status}
@@ -466,6 +469,25 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     const v = await body(req);
     await claim(db, user, str(v.id, 64, 1));
     return json({ ok: true });
+  }
+  if (route === "cover-letter") {
+    const form = await req.formData().catch(() => null);
+    if (!form) throw new HttpError(400, "Send the cover letter as a file or text");
+    const file = form.get("file");
+    let text = typeof form.get("text") === "string" ? String(form.get("text")).trim() : "", name = "Pasted cover letter";
+    if (file instanceof File && file.size) {
+      const got = await intake(file, typeof form.get("clientText") === "string" ? String(form.get("clientText")) : "");
+      text = got.text.trim();
+      name = got.name;
+    }
+    if (form.get("clear") === "1") text = "";
+    else if (text.length < 120) throw new HttpError(422, "That cover letter looks too short. Paste or upload the full letter.");
+    if (text.length > 20_000) throw new HttpError(413, "That's longer than a cover letter. Keep it to a page or two.");
+    const [p] = await db`UPDATE hq_profiles SET cover_letter=${text},cover_name=${text ? name : null} WHERE user_id=${user.id} RETURNING user_id`;
+    if (!p) throw new HttpError(409, "Upload your CV first, then your cover letter.");
+    if (text) await activity(db, user.id, "agent", "Cover letter saved: you're application-ready",
+      `From now on your agent sends only roles you match 100%, checked as hiring right now, up to ${PERFECT_PER_DAY} a day.`, "/jobs?view=matches");
+    return json({ ok: true, ready: await applicationReady(db, user.id) });
   }
   if (route === "gigs/search") {
     const v = await body(req);
