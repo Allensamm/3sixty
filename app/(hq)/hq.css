@@ -551,7 +551,7 @@
 .hq-plan-note { display: block; text-align: center; font-size: 12.5px; color: var(--muted); }
 
 /* Trust strip under the recruiter cards */
-.hq-trust { display: flex; align-items: center; gap: 14px; margin: 26px auto 0; width: fit-content; max-width: 100%; padding: 14px 22px 14px 14px; border: 1px solid rgba(115,237,175,.22); border-radius: 16px; background: linear-gradient(90deg, rgba(115,237,175,.08), rgba(115,237,175,.02)); }
+.hq-trust { display: flex; align-items: center; gap: 14px; margin: 16px 0 0; width: 100%; box-sizing: border-box; padding: 14px 22px 14px 14px; border: 1px solid rgba(115,237,175,.22); border-radius: 16px; background: linear-gradient(90deg, rgba(115,237,175,.08), rgba(115,237,175,.02)); }
 .hq-trust .ico { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: rgba(115,237,175,.12); color: var(--mint); }
 .hq-trust .ico svg { width: 20px; height: 20px; }
 .hq-trust div { display: grid; gap: 2px; }

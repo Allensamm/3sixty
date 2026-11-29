@@ -4,24 +4,27 @@ import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { Check, FileText, Radar as RadarIcon, Send, ShieldCheck, Sparkles, Target, Upload, UserCheck } from "lucide-react";
 
-/** Scroll reveals for [data-reveal] and count-ups for [data-count] anywhere on the page. */
+/** Scroll reveals for [data-reveal] and count-ups for [data-count] anywhere on the page.
+ *  fromTo with explicit end values (not from): a from() reads the element's current position as its
+ *  end point, so a card caught mid CSS-transition could finish 28px low. clearProps hands the element
+ *  back to CSS afterwards so hover effects keep working. */
 export function LandingMotion() {
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     gsap.registerPlugin(ScrollTrigger);
     const ctx = gsap.context(() => {
       gsap.utils.toArray<HTMLElement>("[data-reveal]").forEach((el) => {
-        gsap.from(el, { y: 34, opacity: 0, duration: 0.9, ease: "power3.out", delay: Number(el.dataset.reveal) || 0, scrollTrigger: { trigger: el, start: "top 88%", once: true } });
+        gsap.fromTo(el, { y: 34, opacity: 0 }, { y: 0, opacity: 1, clearProps: "transform,opacity", duration: 0.9, ease: "power3.out", delay: Number(el.dataset.reveal) || 0, scrollTrigger: { trigger: el, start: "top 88%", once: true } });
       });
       gsap.utils.toArray<HTMLElement>("[data-stagger]").forEach((group) => {
-        gsap.from(group.children, { y: 28, opacity: 0, duration: 0.75, ease: "power3.out", stagger: 0.08, scrollTrigger: { trigger: group, start: "top 85%", once: true } });
+        gsap.fromTo(group.children, { y: 28, opacity: 0 }, { y: 0, opacity: 1, clearProps: "transform,opacity", duration: 0.75, ease: "power3.out", stagger: 0.08, scrollTrigger: { trigger: group, start: "top 85%", once: true } });
       });
       gsap.utils.toArray<HTMLElement>("[data-count]").forEach((el) => {
         const end = Number(el.dataset.count) || 0, o = { v: 0 };
         gsap.to(o, { v: end, duration: 1.8, ease: "power2.out", scrollTrigger: { trigger: el, start: "top 90%", once: true }, onUpdate: () => (el.textContent = Math.round(o.v).toLocaleString("en-US")) });
       });
       // Hero headline: words rise in.
-      gsap.from(".hq-hero h1 .w", { yPercent: 110, opacity: 0, duration: 0.9, ease: "expo.out", stagger: 0.06, delay: 0.1 });
+      gsap.fromTo(".hq-hero h1 .w", { yPercent: 110, opacity: 0 }, { yPercent: 0, opacity: 1, clearProps: "transform,opacity", duration: 0.9, ease: "expo.out", stagger: 0.06, delay: 0.1 });
     });
     return () => ctx.revert();
   }, []);
