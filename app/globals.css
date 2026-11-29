@@ -115,7 +115,20 @@ svg {
 }
 .brand b {
   font-size: 24px;
-  letter-spacing: -1.15px;
+  font-weight: 760;
+  letter-spacing: -0.045em;
+}
+/* Same mark and wordmark as the main 3sixty brand */
+.brand-mark { flex: none; overflow: visible; }
+.brand-mark .sat { transform-origin: 20px 20px; animation: brand-orbit 9s linear infinite; }
+@keyframes brand-orbit { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .brand-mark .sat { animation: none; } }
+.brand b span {
+  background: linear-gradient(92deg, #73edaf, #c9f9e0 55%, #a99bff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  padding-right: 0.06em;
 }
 .nav-title,
 .overline,

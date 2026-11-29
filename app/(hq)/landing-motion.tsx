@@ -30,7 +30,7 @@ export function LandingMotion() {
 
 const STEPS = [
   { n: "01", icon: Upload, title: "Drop in your CV", text: "PDF, Word or even a photo. It’s checked for safety on your own device before it’s uploaded, then read like a recruiter would: your titles, skills, seniority and where you want to work." },
-  { n: "02", icon: RadarIcon, title: "3sixty sweeps the market", text: "Your agent checks 517+ company career pages and open job feeds around the clock. New roles reach you hours after they’re posted, not weeks." },
+  { n: "02", icon: RadarIcon, title: "3sixty sweeps the market", text: "Your agent scans the hiring market around the clock. New roles reach you hours after they’re posted, not weeks." },
   { n: "03", icon: Target, title: "Only roles worth your evening", text: "Every role is scored against your CV, and you see exactly why it made the cut. Turn on autopilot and the strongest fits get a tailored application automatically." },
   { n: "04", icon: UserCheck, title: "A real recruiter sharpens your CV", text: "Send your CV for expert review and a recruiter returns an ATS-optimized version within 24 hours, built from your real experience. Then you show up to the interviews." },
 ];
@@ -52,9 +52,9 @@ function Visual({ step }: { step: number }) {
         <div className="hq-radar scanning" style={{ justifySelf: "center", width: 230 }}>
           <svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="96" fill="rgba(115,237,175,.06)" />{[30, 54, 78].map((r) => <circle key={r} cx="100" cy="100" r={r} fill="none" stroke="rgba(185,196,198,.12)" strokeDasharray="2 4" />)}</svg>
           <div className="beam" />
-          <div className="center"><b>517</b><span>career pages</span></div>
+          <div className="center"><b>24/7</b><span>scanning</span></div>
         </div>
-        <div className="hq-demo-ticker">{["Stripe", "Figma", "Moniepoint", "Notion", "Airbnb", "Andela", "Canva", "Ramp"].map((n, i) => <span key={n} style={{ animationDelay: i * 0.22 + "s" }}>{n}</span>)}</div>
+        <div className="hq-demo-ticker">{["Design", "Product", "Fintech", "Remote", "Hybrid", "Senior", "Lagos", "London"].map((n, i) => <span key={n} style={{ animationDelay: i * 0.22 + "s" }}>{n}</span>)}</div>
       </div>
     );
   if (step === 2)

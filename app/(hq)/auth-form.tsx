@@ -35,7 +35,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
           {signup ? <>Your next role is already posted. <span>Your agent finds it tonight.</span></> : <>Welcome back. <span>Your agent kept hunting while you were away.</span></>}
         </blockquote>
         <ul>
-          <li><Check /> 500+ company career pages, watched 24/7</li>
+          <li><Check /> The hiring market, scanned 24/7</li>
           <li><Check /> Up to 100 matched roles in your 10-day trial</li>
           <li><Check /> Your CV reviewed by a real recruiter in 24 hours</li>
           <li><Check /> Applications sent for you, on your rules</li>

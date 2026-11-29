@@ -668,8 +668,18 @@ export default function ScoutDesk() {
       )}
       <aside className={"sidebar " + (mobile ? "expanded" : "")}>
         <a href="#overview" className="brand" onClick={() => go("overview")}>
-          <img src="/favicon.svg" alt="" />
-          <b>3sixty</b>
+          <svg className="brand-mark" width="33" height="33" viewBox="0 0 40 40" aria-hidden="true">
+            <defs>
+              <linearGradient id="gigs-orbit-g" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stopColor="#73edaf" />
+                <stop offset="1" stopColor="#a99bff" />
+              </linearGradient>
+            </defs>
+            <circle cx="20" cy="20" r="15" fill="none" stroke="url(#gigs-orbit-g)" strokeWidth="3.2" strokeLinecap="round" strokeDasharray="78.5 15.7" transform="rotate(-60 20 20)" />
+            <g className="sat"><circle cx="20" cy="5" r="3.4" fill="#73edaf" /></g>
+            <circle cx="20" cy="20" r="4.2" fill="currentColor" />
+          </svg>
+          <b>3<span>sixty</span></b>
         </a>
         <div className="nav-title">WORKSPACE</div>
         <nav>

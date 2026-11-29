@@ -1,6 +1,6 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import type { Database } from "@/db/postgres";
 import { TRIAL, tierById } from "./plans";
 import type { User } from "./types";
@@ -34,9 +34,15 @@ export async function verifyPassword(password: string, stored: string) {
 const tokenHash = (token: string) =>
   createHash("sha256").update(token).digest("hex");
 
-export async function createSession(db: Database, userId: string) {
+export async function createSession(db: Database, userId: string, kind: "login" | "signup" = "login") {
   const token = randomBytes(32).toString("base64url"),
     now = Date.now();
+  // Sign-in log for the admin CRM.
+  const h = await headers();
+  const ip = (h.get("x-forwarded-for") || h.get("x-real-ip") || "").split(",")[0].trim().slice(0, 64);
+  const ua = (h.get("user-agent") || "").slice(0, 300);
+  await db`INSERT INTO hq_logins(id,user_id,at,kind,ip,ua) VALUES(${crypto.randomUUID()},${userId},${now},${kind},${ip},${ua})`;
+  await db`UPDATE hq_users SET last_login=${now},last_seen=${now},logins=logins+1 WHERE id=${userId}`;
   await db`INSERT INTO hq_sessions(token_hash,user_id,created,expires)
     VALUES(${tokenHash(token)},${userId},${now},${now + SESSION_DAYS * day})`;
   (await cookies()).set(SESSION_COOKIE, token, {

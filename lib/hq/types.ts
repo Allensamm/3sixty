@@ -9,6 +9,9 @@ export type User = {
   plan_tier: string | null;
   plan_until: number;
   plan_reminded: number;
+  last_seen: number;
+  last_login: number;
+  logins: number;
   stripe_customer: string | null;
   autopilot: boolean;
   autopilot_min: number;

@@ -11,10 +11,9 @@ import { ACCEPT } from "@/lib/hq/file-guard";
 import { TIERS } from "@/lib/hq/plans";
 import { checkLocally } from "./cv-local";
 import { CountUp, OrbitMark, Radar as RadarDial, useEntrance, Wordmark } from "../brand";
-import registry from "@/lib/hq/companies.json";
 
 // Names cycled on the radar while a sweep runs (every one of them is on the sweep list).
-const SWEEP_NAMES = (registry as [string, string, string][]).map(([n]) => n).filter((_, i) => i % 3 === 0);
+const SWEEP_NAMES = ["new postings", "your target titles", "your skills", "your locations", "seniority fit", "fresh openings"];
 
 type View = "today" | "matches" | "applications" | "resumes" | "signals" | "profile" | "agent" | "billing" | "queue" | "payments";
 type Me = {
@@ -71,7 +70,7 @@ function hue(s: string) {
 }
 const firstName = (n: string) => n.split(" ")[0] || n;
 
-export type Initial = { view?: string; role?: string; id?: string; upgraded?: boolean; payment?: string };
+export type Initial = { view?: string; role?: string; id?: string; upgraded?: boolean; payment?: string; plan?: string };
 export default function Workspace({ initial }: { initial: Initial }) {
   const [view, setView] = useState<View>(VIEWS.some((x) => x.id === initial.view) || initial.view === "queue" || initial.view === "payments" ? (initial.view as View) : "today");
   const [me, setMe] = useState<Me | null>(null);
@@ -174,7 +173,7 @@ export default function Workspace({ initial }: { initial: Initial }) {
         <Link href="/" className="hq-wordmark" aria-label="3sixty home"><Wordmark size={20} /></Link>
         <div className="hq-agent-pill">
           <b><span className="hq-dot" style={!t.active ? { background: "var(--muted)", animation: "none" } : undefined} />{t.active ? "Agent sweeping 24/7" : "Agent paused"}</b>
-          <span>{fmt(me.world.live_boards || me.world.boards)} career pages · {fmt(me.world.open_roles)} open roles</span>
+          <span>{fmt(me.world.open_roles)} open roles tracked</span>
         </div>
         <nav className="hq-nav">
           {VIEWS.map((v) => {
@@ -186,6 +185,7 @@ export default function Workspace({ initial }: { initial: Initial }) {
               </button>
             );
           })}
+          {me.user.reviewer && <a className="hq-admin-link" href="/admin"><ShieldCheck />Admin dashboard</a>}
           {me.user.reviewer && (
             <button className={view === "queue" ? "on" : ""} onClick={() => go("queue")}>
               <ClipboardCheck />Review queue{me.counts.queue > 0 && <span className="count">{me.counts.queue}</span>}
@@ -229,7 +229,7 @@ export default function Workspace({ initial }: { initial: Initial }) {
           <h1>{TITLES[view]}</h1>
           <div className="right">
             {me.profile && t.active && (
-              <button className="hq-btn go sm" onClick={runAgent} disabled={running} title="Sweep every career page for you now">
+              <button className="hq-btn go sm" onClick={runAgent} disabled={running} title="Scan the market for you now">
                 <OrbitMark size={18} spinning={running} /> {running ? "Sweeping…" : "3sixty now"}
               </button>
             )}
@@ -246,7 +246,7 @@ export default function Workspace({ initial }: { initial: Initial }) {
           {view === "signals" && <Signals me={me} say={say} refresh={refresh} />}
           {view === "profile" && <ProfileView key={me.profile?.updated ?? 0} me={me} refresh={refresh} say={say} go={go} />}
           {view === "agent" && <AgentSettings me={me} refresh={refresh} say={say} runAgent={runAgent} running={running} />}
-          {view === "billing" && <Billing me={me} say={say} />}
+          {view === "billing" && <Billing me={me} say={say} autoPlan={initial.plan} />}
           {view === "queue" && me.user.reviewer && <ReviewQueue say={say} refresh={refresh} />}
           {view === "payments" && me.user.admin && <PaymentsAdmin say={say} refresh={refresh} />}
         </div>
@@ -274,7 +274,7 @@ function Today({ me, activity, go, follow, refresh, say, running }: Common & { a
           <h2>{greeting()}, {firstName(me.user.name)}. {me.counts.today ? `${me.counts.today} new role${me.counts.today > 1 ? "s" : ""} today.` : "Your agent is on it."}</h2>
           <p>
             {t.active
-              ? `Hunting for ${me.profile.targetTitles.slice(0, 2).join(" and ") || "your next role"} across ${fmt(me.world.live_boards || me.world.boards)} career pages. ${fmt(me.world.new_today)} new roles appeared in the last 24 hours.`
+              ? `Hunting for ${me.profile.targetTitles.slice(0, 2).join(" and ") || "your next role"} across the market. ${fmt(me.world.new_today)} new roles appeared in the last 24 hours.`
               : `${fmt(me.counts.waiting)} matched roles are waiting behind your paused agent. Upgrade to see them and keep hunting.`}
           </p>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
@@ -364,8 +364,7 @@ function CvUpload({ me, refresh, say, onDone, compact }: Omit<Common, "go"> & { 
   const [step, setStep] = useState(-1);
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
-  const boards = fmt(me.world.live_boards || me.world.boards || 500);
-  const steps = ["Checking your file for safety on this device", "Reading your CV like a recruiter", "Building your candidate profile", `Scanning ${boards} company career pages`, "Scoring every role against your CV", "Delivering your first matches"];
+  const steps = ["Checking your file for safety on this device", "Reading your CV like a recruiter", "Building your candidate profile", "Scanning the hiring market", "Scoring every role against your CV", "Delivering your first matches"];
   async function send(form: FormData) {
     setError("");
     setStep(0);
@@ -506,7 +505,7 @@ function Matches({ me, openRole, setOpenRole, go, say, refresh, setResumeId }: C
         <div className="hq-empty">
           <Target />
           <h3>{tab === "new" ? "No new matches right now" : `Nothing ${tab} yet`}</h3>
-          <p>{tab === "new" ? "Your agent re-checks every career page every few hours and drops new fits here. Widen your target titles to see more." : "Roles you act on will collect here."}</p>
+          <p>{tab === "new" ? "Your agent re-scans the market every few hours and drops new fits here. Widen your target titles to see more." : "Roles you act on will collect here."}</p>
           {tab === "new" && <button className="hq-btn" onClick={() => go("profile")}>Adjust what I’m hunting for</button>}
         </div>
       ) : (
@@ -827,7 +826,7 @@ function Signals({ me, say, refresh }: Omit<Common, "go">) {
         <section className="hq-panel">
           <div className="hq-panel-head"><Megaphone style={{ width: 17, color: "var(--violet)" }} /><h2>What do you offer?</h2></div>
           <form className="hq-panel-body" style={{ display: "grid", gap: 14 }} onSubmit={add}>
-            <p style={{ margin: 0, color: "var(--muted)", fontSize: 14, lineHeight: 1.55 }}>Your agent watches public posts on Hacker News and Mastodon for people asking for your service, and alerts you so you can reach out first.</p>
+            <p style={{ margin: 0, color: "var(--muted)", fontSize: 14, lineHeight: 1.55 }}>Your agent watches public posts for people asking for your service, and alerts you so you can reach out first.</p>
             <label className="hq-label">Service<input className="hq-input" placeholder="e.g. Brand design" value={label} onChange={(e) => setLabel(e.target.value)} required minLength={2} maxLength={80} /></label>
             <label className="hq-label">Keywords people would use (comma separated)<input className="hq-input" placeholder="brand designer, logo designer, branding" value={kw} onChange={(e) => setKw(e.target.value)} required /></label>
             <button className="hq-btn primary" disabled={busy || data.services.length >= 5}>{busy ? <LoaderCircle className="hq-spin" /> : <Plus />} Watch for this</button>
@@ -856,7 +855,7 @@ function Signals({ me, say, refresh }: Omit<Common, "go">) {
             <div key={s.id} className="hq-act k-signal" style={{ gridTemplateColumns: "34px 1fr" }}>
               <span className="ico"><Megaphone /></span>
               <div>
-                <b>{s.author} <span style={{ color: "var(--muted)", fontWeight: 400, fontSize: 13 }}>· {s.source} · {ago(s.posted)} ago · {byId[s.service_id]}</span></b>
+                <b>{s.author} <span style={{ color: "var(--muted)", fontWeight: 400, fontSize: 13 }}>· {ago(s.posted)} ago · {byId[s.service_id]}</span></b>
                 <p style={{ color: "var(--soft)" }}>“{s.text.length > 360 ? s.text.slice(0, 360) + "…" : s.text}”</p>
                 <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
                   <a className="hq-btn primary sm" href={s.url} target="_blank" rel="noreferrer noopener" onClick={() => status(s, "contacted")}>{s.status === "contacted" ? "Opened" : "Go to post"} <ExternalLink /></a>
@@ -972,8 +971,7 @@ function AgentSettings({ me, refresh, say, runAgent, running }: Omit<Common, "go
       <section className="hq-panel">
         <div className="hq-panel-head"><ScanSearch style={{ width: 17, color: "var(--sky)" }} /><h2>Coverage</h2><div className="right"><button className="hq-btn sm" onClick={runAgent} disabled={running || !me.trial.active}><OrbitMark size={16} spinning={running} /> {running ? "Sweeping…" : "3sixty now"}</button></div></div>
         <div className="hq-stats" style={{ padding: 20, marginBottom: 0 }}>
-          <div className="hq-stat"><span>Career pages</span><b>{fmt(me.world.boards)}</b><small>{fmt(me.world.live_boards)} answered last sweep</small></div>
-          <div className="hq-stat"><span>Open roles</span><b>{fmt(me.world.open_roles)}</b><small>across all employers</small></div>
+          <div className="hq-stat"><span>Open roles</span><b>{fmt(me.world.open_roles)}</b><small>tracked right now</small></div>
           <div className="hq-stat"><span>New in 24h</span><b>{fmt(me.world.new_today)}</b><small>fresh roles</small></div>
           <div className="hq-stat"><span>Your last sweep</span><b style={{ fontSize: 22 }}>{me.user.agent_run ? ago(me.user.agent_run) + " ago" : "—"}</b><small>runs automatically</small></div>
         </div>
@@ -985,7 +983,9 @@ function AgentSettings({ me, refresh, say, runAgent, running }: Omit<Common, "go
 /* ── Billing ───────────────────────────────────────────────────────────── */
 type Tier = { id: string; name: string; price: number; tagline: string; featured?: boolean; benefits: string[] };
 type PaymentRow = { id: string; tier: string; amount: number; reference: string; status: "pending" | "confirmed" | "rejected"; created: number; decided: number | null; note: string };
-function Billing({ me, say }: { me: Me; say: (m: string) => void }) {
+// Drop ?plan= from the address so a reload doesn't reopen checkout.
+const history_replace = () => window.history.replaceState(null, "", "/jobs?view=billing");
+function Billing({ me, say, autoPlan }: { me: Me; say: (m: string) => void; autoPlan?: string }) {
   const [busy, setBusy] = useState("");
   const [history, setHistory] = useState<PaymentRow[]>([]);
   const t = me.trial;
@@ -1001,6 +1001,16 @@ function Billing({ me, say }: { me: Me; say: (m: string) => void }) {
       setBusy("");
     }
   }
+  // Arriving from "Get Headhunter/Executive" on the landing page: go straight to checkout once.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    const tier = (TIERS as Tier[]).find((x) => x.id === autoPlan);
+    if (!tier || autoStarted.current || !me.features.billing || (t.paid && t.plan === tier.id)) return;
+    autoStarted.current = true;
+    history_replace();
+    void checkout(tier);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPlan]);
   return (
     <div style={{ display: "grid", gap: 22 }}>
       <div className="hq-hero-card" style={{ gridTemplateColumns: "1fr auto" }}>
@@ -1024,6 +1034,7 @@ function Billing({ me, say }: { me: Me; say: (m: string) => void }) {
             </div>
             <p style={{ color: "var(--muted)", margin: 0, fontSize: 14 }}>{tier.tagline}</p>
             <div className="price">${tier.price} <small>/ 30 days</small></div>
+            <small className="hq-plan-note">{tier.id === "hunter" ? "Includes your 10-day free trial" : "Paid from day one. No free trial."}</small>
             <ul>{tier.benefits.map((b) => <li key={b}><Check />{b}</li>)}</ul>
             <button className={"hq-btn" + (tier.featured ? " primary" : "")} onClick={() => checkout(tier)} disabled={!!busy || !me.features.billing}>
               {busy === tier.id ? <LoaderCircle className="hq-spin" /> : <CreditCard />} {busy === tier.id ? "Opening secure checkout…" : t.plan === tier.id ? "Renew" : `Choose ${tier.name}`}
@@ -1097,7 +1108,7 @@ function PaymentsAdmin({ say, refresh }: { say: (m: string) => void; refresh: ()
 /* ── Expert review (human) ─────────────────────────────────────────────── */
 type ReviewRow = {
   id: string; status: "submitted" | "in_review" | "delivered" | "cancelled"; target_role: string; notes: string; cv_name: string;
-  submitted: number; due: number; started: number | null; delivered: number | null; reviewer: string | null; result_name: string | null; reviewer_note: string;
+  submitted: number; due: number; started: number | null; delivered: number | null; reviewer: string | null; result_name: string | null; result_docx_name?: string | null; reviewer_note: string;
 };
 function left(due: number, now: number) {
   const ms = due - now;
@@ -1217,7 +1228,10 @@ function ExpertReview({ me, say }: { me: Me; say: (m: string) => void }) {
                   <span>Delivered {ago(r.delivered ?? 0)} ago{r.target_role ? ` · for ${r.target_role}` : ""}</span>
                   {r.reviewer_note && <span style={{ color: "var(--soft)", whiteSpace: "pre-wrap" }}>“{r.reviewer_note}”</span>}
                 </div>
-                <a className="hq-btn primary sm" href={`/api/hq/review/file?id=${r.id}&which=result`} download><Download /> Download</a>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                  <a className="hq-btn primary sm" href={`/api/hq/review/file?id=${r.id}&which=result`} download><Download /> {r.result_docx_name ? "PDF" : "Download"}</a>
+                  {r.result_docx_name && <a className="hq-btn sm" href={`/api/hq/review/file?id=${r.id}&which=docx`} download><FileText /> Word</a>}
+                </div>
               </div>
             ))}
           </div>
@@ -1267,7 +1281,8 @@ function ReviewQueue({ say, refresh }: { say: (m: string) => void; refresh: () =
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
               <a className="hq-btn sm" href={`/api/hq/review/file?id=${r.id}&which=cv`} download><Download /> {r.cv_name.length > 24 ? "CV" : r.cv_name}</a>
               {r.status === "submitted" && <button className="hq-btn sm" onClick={async () => { await api("admin/review/claim", { json: { id: r.id } }).then(() => { say("It's yours. The candidate has been told."); load(); refresh(); }).catch((e) => say(e.message)); }}><UserCheck /> Start review</button>}
-              <button className="hq-btn primary sm" onClick={() => setDelivering(r)}><Send /> Deliver</button>
+              <a className="hq-btn primary sm" href={`/admin/studio/${r.id}`}><FileText /> Open in CV Studio</a>
+              <button className="hq-btn sm" onClick={() => setDelivering(r)}><Send /> Upload file</button>
             </div>
           </div>
         )) : <div className="hq-empty"><ClipboardCheck /><p>Queue is clear. New submissions appear here (and in your email when email is set up).</p></div>}

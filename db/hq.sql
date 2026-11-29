@@ -248,3 +248,38 @@ ALTER TABLE hq_services ENABLE ROW LEVEL SECURITY;
 ALTER TABLE hq_signals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE hq_reviews ENABLE ROW LEVEL SECURITY;
 ALTER TABLE hq_payments ENABLE ROW LEVEL SECURITY
+;
+
+-- Admin CRM: who signs in, and when they were last active.
+ALTER TABLE hq_users ADD COLUMN IF NOT EXISTS last_seen bigint NOT NULL DEFAULT 0
+;
+ALTER TABLE hq_users ADD COLUMN IF NOT EXISTS last_login bigint NOT NULL DEFAULT 0
+;
+ALTER TABLE hq_users ADD COLUMN IF NOT EXISTS logins integer NOT NULL DEFAULT 0
+;
+CREATE TABLE IF NOT EXISTS hq_logins (
+  id text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES hq_users(id) ON DELETE CASCADE,
+  at bigint NOT NULL,
+  kind text NOT NULL DEFAULT 'login',
+  ip text NOT NULL DEFAULT '',
+  ua text NOT NULL DEFAULT ''
+)
+;
+CREATE INDEX IF NOT EXISTS hq_logins_at ON hq_logins(at DESC)
+;
+CREATE INDEX IF NOT EXISTS hq_logins_user ON hq_logins(user_id, at DESC)
+;
+ALTER TABLE hq_logins ENABLE ROW LEVEL SECURITY
+;
+
+-- CV Studio: the reviewer's working draft, saved versions, and the Word copy of the result.
+ALTER TABLE hq_reviews ADD COLUMN IF NOT EXISTS draft jsonb
+;
+ALTER TABLE hq_reviews ADD COLUMN IF NOT EXISTS draft_saved bigint
+;
+ALTER TABLE hq_reviews ADD COLUMN IF NOT EXISTS versions jsonb NOT NULL DEFAULT '[]'::jsonb
+;
+ALTER TABLE hq_reviews ADD COLUMN IF NOT EXISTS result_docx bytea
+;
+ALTER TABLE hq_reviews ADD COLUMN IF NOT EXISTS result_docx_name text

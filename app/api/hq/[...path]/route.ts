@@ -8,7 +8,8 @@ import { aiEnabled, aiProfile, aiResume } from "@/lib/hq/ai";
 import { confirmPayment, myPayments, PaymentError, paymentQueue, paymentsEnabled, rejectPayment, requestPayment } from "@/lib/hq/payments";
 import { readable } from "@/lib/hq/cv-text";
 import { intake, IntakeError, safeName } from "@/lib/hq/cv-intake";
-import { cancelReview, claim, deliver, isReviewer, listReviews, queue, REVIEW_HOURS, ReviewError, reviewFile, submitReview } from "@/lib/hq/reviews";
+import { cancelReview, claim, deliver, deliverStudio, isReviewer, listReviews, queue, renderCv, REVIEW_HOURS, ReviewError, reviewFile, saveDraft, studio, submitReview, version } from "@/lib/hq/reviews";
+import { overview, recentLogins, userDetail, users } from "@/lib/hq/admin";
 import { discover, discoveryStats } from "@/lib/hq/discovery";
 import { mailEnabled } from "@/lib/hq/mail";
 import { heuristicProfile, templateResume } from "@/lib/hq/profile";
@@ -87,6 +88,7 @@ async function GETroute(req: Request, path: string[], db: Database) {
   const user = await need(db);
   const now = Date.now();
   if (route === "me") {
+    if (now - (user.last_seen || 0) > 5 * 60_000) await db`UPDATE hq_users SET last_seen=${now} WHERE id=${user.id}`;
     const [profile] = await db`SELECT doc,cv_name,updated,ai FROM hq_profiles WHERE user_id=${user.id}`;
     const [c] = await db`SELECT
       (SELECT COUNT(*) FROM hq_matches WHERE user_id=${user.id} AND delivered IS NOT NULL) AS delivered,
@@ -169,13 +171,35 @@ async function GETroute(req: Request, path: string[], db: Database) {
     return json({ payments: await paymentQueue(db) });
   }
   if (route === "review/file") {
-    const which = url.searchParams.get("which") === "result" ? "result" : "cv";
+    const w = url.searchParams.get("which");
+    const which = w === "result" ? "result" : w === "docx" ? "docx" : "cv";
     const f = await reviewFile(db, user, url.searchParams.get("id") || "", which);
     return download(f.bytes, f.name, f.mime);
   }
   if (route === "admin/reviews") {
     if (!isReviewer(user)) throw new HttpError(403, "Reviewers only");
     return json({ reviews: await queue(db) });
+  }
+  // ── Admin CRM ──
+  if (route === "admin/studio") {
+    if (!isReviewer(user)) throw new HttpError(403, "Reviewers only");
+    return json(await studio(db, user, url.searchParams.get("id") || ""));
+  }
+  if (route === "admin/studio/version") {
+    if (!isReviewer(user)) throw new HttpError(403, "Reviewers only");
+    return json({ draft: await version(db, url.searchParams.get("id") || "", Math.max(0, Math.min(30, Number(url.searchParams.get("i")) || 0))) });
+  }
+  if (route.startsWith("admin/crm/")) {
+    if (!isAdmin(user)) throw new HttpError(403, "Admins only");
+    if (route === "admin/crm/overview") return json(await overview(db));
+    if (route === "admin/crm/users")
+      return json({ users: await users(db, (url.searchParams.get("q") || "").slice(0, 80), url.searchParams.get("filter") || "all", Number(url.searchParams.get("page")) || 0) });
+    if (route === "admin/crm/user") {
+      const d = await userDetail(db, url.searchParams.get("id") || "");
+      if (!d) throw new HttpError(404, "User not found");
+      return json(d);
+    }
+    if (route === "admin/crm/logins") return json({ logins: await recentLogins(db) });
   }
   throw new HttpError(404, "Unknown endpoint");
 }
@@ -202,8 +226,8 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     await db`INSERT INTO hq_users(id,email,name,pass_hash,created,trial_ends)
       VALUES(${id},${email},${name},${await hashPassword(password)},${now},${now + TRIAL_DAYS * 86_400_000})`;
     await activity(db, id, "system", `Welcome to 3sixty, ${name.split(" ")[0]}`,
-      `Your ${TRIAL_DAYS}-day trial has started. Upload your CV and your agent starts hunting across every career page we track.`, "/jobs?view=profile");
-    await createSession(db, id);
+      `Your ${TRIAL_DAYS}-day trial has started. Upload your CV and your agent starts hunting across the market.`, "/jobs?view=profile");
+    await createSession(db, id, "signup");
     return json({ ok: true });
   }
   if (route === "auth/login") {
@@ -296,7 +320,7 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     await ensureRoles(db);
     const result = await runAgent(db, user, { maxLetters: 3 });
     if (!result.delivered && !result.applied && !result.prepared)
-      await activity(db, user.id, "scan", "Agent checked every tracked career page", "No new roles beyond what you already have. Next sweep runs automatically.", "");
+      await activity(db, user.id, "scan", "Agent scanned the market", "No new roles beyond what you already have. Next sweep runs automatically.", "");
     return json(result);
   }
   if (route === "settings") {
@@ -427,6 +451,19 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     const v = await body(req);
     await claim(db, user, str(v.id, 64, 1));
     return json({ ok: true });
+  }
+  if (route === "admin/studio/save" || route === "admin/studio/deliver" || route === "admin/studio/export") {
+    if (!isReviewer(user)) throw new HttpError(403, "Reviewers only");
+    const v = await body(req);
+    const id = typeof v.id === "string" ? v.id.slice(0, 64) : "";
+    const draft = { doc: v.doc, settings: v.settings, keywords: v.keywords };
+    if (route === "admin/studio/save")
+      return json(await saveDraft(db, user, id, draft, typeof v.label === "string" && v.label.trim() ? v.label.trim().slice(0, 80) : null));
+    if (route === "admin/studio/export") {
+      const f = await renderCv(draft, v.format === "docx" ? "docx" : "pdf", "CV");
+      return download(f.bytes, f.name, f.mime);
+    }
+    return json(await deliverStudio(db, user, id, draft, typeof v.note === "string" ? v.note.trim().slice(0, 2000) : ""));
   }
   if (route === "admin/review/deliver") {
     if (!isReviewer(user)) throw new HttpError(403, "Reviewers only");

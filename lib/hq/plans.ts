@@ -27,14 +27,14 @@ export const TIERS: Tier[] = [
     id: "hunter",
     name: "Hunter",
     price: 50,
-    tagline: "Your agent, sweeping 517+ career pages for you",
+    tagline: "Your own agent, scanning the market for you",
     matchesPerDay: 20,
     autopilotPerDay: 5,
     reviewsPerMonth: 1,
     reviewHours: 48,
     services: 1,
     benefits: [
-      "517+ company career pages swept for you around the clock",
+      "The hiring market scanned for you around the clock",
       "Up to 20 hand-scored matches a day, with the reasons",
       "Autopilot: 5 tailored applications a day",
       "Tailored cover letter for every application",
@@ -89,7 +89,7 @@ export const TIERS: Tier[] = [
 ];
 
 export const TRIAL: Limits & { name: string } = {
-  name: "Free trial",
+  name: "Hunter free trial",
   matchesPerDay: 100,
   autopilotPerDay: 5,
   reviewsPerMonth: 1,
