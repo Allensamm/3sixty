@@ -1579,3 +1579,9 @@ dialog::backdrop {
     font-size: 12px;
   }
 }
+.application-fields {display:grid;gap:14px;margin-top:20px;max-width:760px}
+.application-fields label {display:grid;gap:6px}
+.application-fields input,.application-fields textarea {background:var(--bg);color:var(--ink);border:1px solid var(--border);border-radius:6px;padding:10px;font:inherit}
+.application-fields p {color:var(--muted)}
+.application-fields a {width:fit-content}
+.startup-result {background:transparent;color:var(--ink);text-align:left;font:inherit;font-weight:600;padding:8px 0}

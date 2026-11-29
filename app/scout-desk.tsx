@@ -34,6 +34,7 @@ import {
   RotateCcw,
   Code2,
 } from "lucide-react";
+import Startups from "./startups";
 import LeadScout from "./lead-scout";
 import type { Job } from "@/lib/scout/model";
 import type { Dashboard, Run, JobVisit } from "@/lib/scout/types";
@@ -43,12 +44,14 @@ type View =
   | "opportunities"
   | "saved"
   | "job-history"
+  | "startups"
   | "leads"
   | "sources"
   | "history";
 const nav = [
   { id: "overview", text: "Overview", icon: LayoutDashboard },
   { id: "opportunities", text: "Opportunity feed", icon: Radio },
+  { id: "startups", text: "Startup search", icon: BriefcaseBusiness },
   { id: "leads", text: "Lead scout", icon: Radar },
   { id: "saved", text: "Saved opportunities", icon: Bookmark },
   { id: "job-history", text: "Job history", icon: History },
@@ -624,6 +627,7 @@ export default function ScoutDesk() {
         String(remaining % 60).padStart(2, "0");
   const section = nav.find((x) => x.id === view)!;
   const names: Record<View, string> = {
+    startups: "Startup search",
     leads: "Lead scout",
     overview: "Scouting overview",
     opportunities: "Opportunity feed",
@@ -633,6 +637,8 @@ export default function ScoutDesk() {
     history: "Scan history",
   };
   const subtitles: Record<View, string> = {
+    startups:
+      "Find hiring posts and recent funding mentions, then prepare a personal introduction.",
     leads: "Public conversations where your website skills could help.",
     overview: "Your live workspace for web and design opportunities.",
     opportunities:
@@ -667,7 +673,7 @@ export default function ScoutDesk() {
         </a>
         <div className="nav-title">WORKSPACE</div>
         <nav>
-          {nav.slice(0, 5).map(({ id, text, icon: I }) => (
+          {nav.slice(0, 6).map(({ id, text, icon: I }) => (
             <a
               key={id}
               href={"#" + id}
@@ -683,7 +689,7 @@ export default function ScoutDesk() {
         </nav>
         <div className="nav-title two">MONITORING</div>
         <nav>
-          {nav.slice(5).map(({ id, text, icon: I }) => (
+          {nav.slice(6).map(({ id, text, icon: I }) => (
             <a
               key={id}
               href={"#" + id}
@@ -738,7 +744,7 @@ export default function ScoutDesk() {
               <h1>{names[view]}</h1>
               <p>{subtitles[view]}</p>
             </div>
-            {view !== "leads" && (
+            {view !== "startups" && view !== "leads" && (
               <button
                 className="primary"
                 disabled={!!activeScan}
@@ -1145,6 +1151,7 @@ export default function ScoutDesk() {
               )}
             </section>
           )}
+          {view === "startups" && <Startups />}
           {view === "leads" && <LeadScout />}
           {view === "job-history" && (
             <JobHistory
