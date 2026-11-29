@@ -638,7 +638,7 @@ export default function ScoutDesk() {
   };
   const subtitles: Record<View, string> = {
     startups:
-      "Find hiring posts and recent funding mentions, then prepare a personal introduction.",
+      "Discover recently listed startups and launches. Dates show when the source published each entry.",
     leads: "Public conversations where your website skills could help.",
     overview: "Your live workspace for web and design opportunities.",
     opportunities:

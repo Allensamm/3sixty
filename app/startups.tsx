@@ -17,12 +17,17 @@ export default function Startups() {
     [error, fail] = useState(""),
     [to, recipient] = useState(""),
     [body, write] = useState("");
+  const [days, setDays] = useState("1");
+  const [coverage, setCoverage] = useState(0);
   async function search() {
     setBusy(true);
     fail("");
     try {
-      const r = await fetch("/api/career-outreach", { cache: "no-store" });
+      const r = await fetch("/api/career-outreach?days=" + days, {
+        cache: "no-store",
+      });
       if (!r.ok) throw Error();
+      setCoverage(Number(r.headers.get("X-Directory-Sources")));
       setResults(await r.json());
       select(null);
     } catch {
@@ -35,11 +40,11 @@ export default function Startups() {
     select(x);
     recipient(x.Contact);
     write(
-      (x.Kind === "Hiring"
-        ? "Hi, I saw your post about " +
-          x.Role +
-          " work. Is the role still open?"
-        : "Hi, I came across your team through this post. Are you looking for help with frontend or full-stack development?") +
+      "Hi, I came across " +
+        x.Title +
+        " on " +
+        x.Source +
+        ". Could you use help with the website or web app as you launch?" +
         "\nI build responsive web apps with React, Next.js and TypeScript.\nAllen Samuel · https://www.linkedin.com/in/allensamuelme/\n" +
         x.URL,
     );
@@ -58,11 +63,32 @@ export default function Startups() {
     }).toString();
   return (
     <div className="leads-view">
-      <div>
+      <div className="lead-controls">
+        <label>
+          Listed within{" "}
+          <select
+            disabled={busy}
+            value={days}
+            onChange={(e) => {
+              setDays(e.target.value);
+              setResults(null);
+              select(null);
+            }}
+          >
+            <option value="1">24 hours</option>
+            <option value="7">7 days</option>
+          </select>
+        </label>
         <button className="primary" onClick={search} disabled={busy}>
           {busy ? "Searching…" : "Search startups"}
         </button>
       </div>
+      {results && !item && (
+        <p>
+          {results.length} recent listings · {coverage} of 3 sources available ·
+          newest first
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       {item ? (
         <section className="lead-card feed">
@@ -119,11 +145,12 @@ export default function Startups() {
             {results.map((x) => (
               <article className="lead-card" key={x.URL}>
                 <div className="lead-byline">
-                  {x.Kind} · {x.Source}
+                  {x.Kind} · {x.Source} · {new Date(x.Posted).toLocaleString()}
                 </div>
                 <button className="startup-result" onClick={() => open(x)}>
                   {x.Title}
                 </button>
+                <p>{x.Detail.slice(0, 160)}</p>
               </article>
             ))}
           </section>
