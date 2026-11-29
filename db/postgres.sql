@@ -40,3 +40,6 @@ CREATE TABLE IF NOT EXISTS lead_sources (
 
 CREATE TABLE IF NOT EXISTS lead_inbox (id text PRIMARY KEY, doc jsonb, queued bigint NOT NULL);
 CREATE INDEX IF NOT EXISTS lead_inbox_queued ON lead_inbox(queued,id);
+
+CREATE TABLE IF NOT EXISTS outreach_cv (sender text PRIMARY KEY, pdf bytea NOT NULL);
+CREATE TABLE IF NOT EXISTS outreach_mail (recipient text PRIMARY KEY, source text NOT NULL, day date NOT NULL, status text NOT NULL, created timestamptz NOT NULL DEFAULT now());

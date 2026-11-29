@@ -107,7 +107,11 @@ func hn(ctx context.Context, q string) ([]post, error) {
 	return posts, nil
 }
 func mastodon(ctx context.Context, tag string) ([]post, error) {
+	return mastodonTimeline(ctx, tag, false)
+}
+func mastodonTimeline(ctx context.Context, tag string, lowEngagement bool) ([]post, error) {
 	var rows []struct {
+		Likes                        *int `json:"favourites_count"`
 		ID, Visibility, Content, URL string
 		Sensitive                    bool
 		CW                           string `json:"spoiler_text"`
@@ -123,7 +127,7 @@ func mastodon(ctx context.Context, tag string) ([]post, error) {
 	}
 	var posts []post
 	for _, s := range rows {
-		if s.Visibility != "public" || s.Sensitive || s.CW != "" || s.Reblog != nil || s.Account.Bot || s.Account.Acct == "" || !strings.HasPrefix(s.URL, "https://") {
+		if (lowEngagement && (s.Likes == nil || *s.Likes >= 100)) || s.Visibility != "public" || s.Sensitive || s.CW != "" || s.Reblog != nil || s.Account.Bot || s.Account.Acct == "" || !strings.HasPrefix(s.URL, "https://") {
 			continue
 		}
 		posts = append(posts, post{"mastodon:" + s.ID, "Mastodon", "@" + s.Account.Acct, s.URL, s.Created.UnixMilli(), clipped(plain(s.Content), 2400)})
