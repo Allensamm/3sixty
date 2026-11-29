@@ -241,6 +241,15 @@ async function POSTroute(req: Request, path: string[], db: Database) {
       email = str(v.email, 254).toLowerCase(),
       password = str(v.password, 200, 8);
     if (!emailRe.test(email)) throw new HttpError(400, "Enter a valid email address");
+    // At most 20 new accounts per network address per hour (stops scripted sign-ups).
+    // Loopback (this machine, e.g. local testing) is exempt; it never occurs behind Vercel.
+    if (ip && !/^(::1|::ffff:127\.|127\.)/.test(ip)) {
+      const [r] = await db`INSERT INTO hq_login_attempts(key,failures,window_start) VALUES(${"signup|" + ip},1,${Date.now()})
+        ON CONFLICT(key) DO UPDATE SET failures=CASE WHEN hq_login_attempts.window_start<${Date.now() - 3_600_000} THEN 1 ELSE hq_login_attempts.failures+1 END,
+          window_start=CASE WHEN hq_login_attempts.window_start<${Date.now() - 3_600_000} THEN ${Date.now()} ELSE hq_login_attempts.window_start END
+        RETURNING failures`;
+      if (r.failures > 20) throw new HttpError(429, "Too many new accounts from this network. Try again in an hour.");
+    }
     const [exists] = await db`SELECT 1 FROM hq_users WHERE email=${email}`;
     if (exists) throw new HttpError(409, "An account with this email already exists. Sign in instead.");
     const id = crypto.randomUUID(),

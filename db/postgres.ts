@@ -45,7 +45,9 @@ function pool() {
   g.__3sixty_pg = postgres(url, {
     ssl: local ? false : "require",
     prepare: false,
-    max: Number(process.env.DATABASE_POOL_MAX) || 5,
+    // Serverless instances multiply quickly under load; a small pool per instance keeps the
+    // total under Supabase's pooler client limit. Override with DATABASE_POOL_MAX.
+    max: Number(process.env.DATABASE_POOL_MAX) || (process.env.VERCEL ? 3 : 5),
     max_pipeline: 1,
     idle_timeout: 20,
     connect_timeout: 15,

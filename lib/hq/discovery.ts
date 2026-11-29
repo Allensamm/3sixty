@@ -137,6 +137,45 @@ async function pull(b: Board): Promise<RoleInput[]> {
         }));
       if (offset + 100 >= (d.totalFound ?? 0)) break;
     }
+  } else if (b.ats === "recruitee") {
+    const d = await read(`https://${b.slug}.recruitee.com/api/offers/`);
+    for (const j of list(d.offers))
+      out.push(role(b, {
+        id: j.id, title: j.title, company: j.company_name, url: j.careers_url, apply_url: j.careers_apply_url,
+        location: j.location || [j.city, j.country].filter(Boolean).join(", "), remote: j.remote === true,
+        department: j.department, kind: j.employment_type_code,
+        detail: [j.description, j.requirements].filter(Boolean).join(" "), posted: j.published_at || j.created_at,
+      }));
+  } else if (b.ats === "personio") {
+    const r = await fetch(`https://${b.slug}.jobs.personio.de/xml`, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(20_000), cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const xml = await r.text();
+    const tag = (s: string, t: string) => (s.match(new RegExp(`<${t}>([\\s\\S]*?)</${t}>`))?.[1] ?? "").replace(/<!\[CDATA\[|\]\]>/g, "").trim();
+    for (const m of xml.matchAll(/<position>([\s\S]*?)<\/position>/g)) {
+      const p = m[1], id = tag(p, "id");
+      out.push(role(b, {
+        id, title: tag(p, "name"), url: `https://${b.slug}.jobs.personio.de/job/${id}`,
+        location: tag(p, "office"), department: tag(p, "department"), kind: tag(p, "employmentType"),
+        detail: [...p.matchAll(/<value>([\s\S]*?)<\/value>/g)].map((v) => v[1].replace(/<!\[CDATA\[|\]\]>/g, "")).join(" "),
+        posted: stamp(tag(p, "createdAt")),
+      }));
+    }
+  } else if (b.ats === "breezy") {
+    const d = await read(`https://${b.slug}.breezy.hr/json`);
+    for (const j of list(d))
+      out.push(role(b, {
+        id: j.id, title: j.name, company: j.company?.name, url: j.url,
+        location: j.location?.name, remote: j.location?.is_remote === true,
+        department: j.department, kind: j.type?.name, posted: j.published_date,
+      }));
+  } else if (b.ats === "bamboohr") {
+    const d = await read(`https://${b.slug}.bamboohr.com/careers/list`);
+    for (const j of list(d.result))
+      out.push(role(b, {
+        id: j.id, title: j.jobOpeningName, url: `https://${b.slug}.bamboohr.com/careers/${j.id}`,
+        location: [j.location?.city, j.location?.state, j.atsLocation?.country].filter(Boolean).join(", "),
+        remote: j.isRemote === true || j.locationType === "1", department: j.departmentLabel, kind: j.employmentStatusLabel,
+      }));
   } else if (b.slug === "remotive") {
     const d = await read("https://remotive.com/api/remote-jobs");
     for (const j of list(d.jobs))

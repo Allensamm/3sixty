@@ -33,6 +33,8 @@ function allowance(user: User, delivered: number, deliveredToday: number, now: n
 /** Ready to apply: a CV on file plus a cover letter (written with 3sixty or uploaded). */
 /** Roles matching at least this much of the CV are recommended (best first). */
 export const MIN_SCORE = 30;
+/** Roles lined up per person: 3sixty keeps up to this many 30–100% matches ready to deliver. */
+export const POOL_TARGET = 100;
 /** Most roles checked and delivered in one run, so a sweep stays quick even on big plans. */
 const MAX_PER_RUN = 60;
 export async function applicationReady(db: Database, userId: string) {
@@ -55,7 +57,7 @@ async function deliverVerified(db: Database, userId: string, profile: Profile, n
   resetLiveCache();
   const cands = (await db`SELECT r.*, m.score FROM hq_matches m JOIN hq_roles r ON r.id=m.role_id
     WHERE m.user_id=${userId} AND m.delivered IS NULL AND r.open AND m.score>=${MIN_SCORE}
-    ORDER BY m.score DESC, r.posted DESC LIMIT ${Math.max(40, n * 3)}`) as (Role & { score: number })[];
+    ORDER BY m.score DESC, r.posted DESC LIMIT ${Math.max(90, n * 6)}`) as (Role & { score: number })[];
   const ranked = cands.map((r) => ({ r, fit: perfectFit(profile, r, now) }))
     .sort((a, b) => Number(b.fit.ok) - Number(a.fit.ok) || b.r.score - a.r.score);
   const out: { role_id: string; score: number; title: string; company: string }[] = [];
@@ -84,7 +86,7 @@ async function deliverVerified(db: Database, userId: string, profile: Profile, n
 export async function runAgent(db: Database, user: User, opts: { rescore?: boolean; maxLetters?: number } = {}) {
   const now = Date.now();
   const [p] = await db`SELECT doc,cv_text FROM hq_profiles WHERE user_id=${user.id}`;
-  if (!p) return { matched: 0, delivered: 0, applied: 0, prepared: 0 };
+  if (!p) return { matched: 0, delivered: 0, applied: 0, prepared: 0, pool: 0 };
   const profile = p.doc as Profile;
   const cursor = opts.rescore ? 0 : user.agent_cursor;
 
@@ -93,7 +95,10 @@ export async function runAgent(db: Database, user: User, opts: { rescore?: boole
   let matched = 0,
     maxSeen = cursor;
   if (patterns.length) {
-    const roles = (await db`SELECT * FROM hq_roles WHERE open AND seen>${cursor}
+    // Only what scoring reads, with the description trimmed: the same result for a fraction
+    // of the data, which matters when many people upload CVs at once.
+    const roles = (await db`SELECT id,company,title,location,remote,department,left(detail,900) AS detail,salary,posted,seen
+      FROM hq_roles WHERE open AND seen>${cursor}
       AND title ILIKE ANY(${patterns}::text[]) ORDER BY seen DESC LIMIT 6000`) as Role[];
     // Employers often post one opening per city. Keep one match per company + title:
     // the best-scoring location, and none if the user already has that opening.
@@ -164,7 +169,10 @@ export async function runAgent(db: Database, user: User, opts: { rescore?: boole
       }
     }
   }
-  return { matched, delivered: delivered.length, applied, prepared };
+  // How many open roles match this CV (30–100%), capped at 100: the user's lined-up pipeline.
+  const [{ pool }] = await db`SELECT COUNT(*) AS pool FROM (SELECT 1 FROM hq_matches m JOIN hq_roles r ON r.id=m.role_id
+    WHERE m.user_id=${user.id} AND r.open AND m.score>=${MIN_SCORE} AND m.status<>'dismissed' LIMIT ${POOL_TARGET}) x`;
+  return { matched, delivered: delivered.length, applied, prepared, pool: Number(pool) };
 }
 
 /** Create an application with a tailored cover letter; email it when the posting accepts email applications. */
@@ -215,9 +223,11 @@ export async function apply(db: Database, user: User, profile: Profile, cv: stri
 }
 
 /** Make sure there are roles to match against: on a fresh install, scan a first slice of boards now. */
+let stocked = 0;
 export async function ensureRoles(db: Database) {
+  if (Date.now() - stocked < 5 * 60_000) return; // checked recently: the catalogue is stocked
   const [{ n }] = await db`SELECT COUNT(*) AS n FROM hq_roles WHERE open`;
-  if (n > 500) return;
+  if (n > 500) { stocked = Date.now(); return; }
   await discover(db, { budgetMs: 45_000, concurrency: 40 });
 }
 

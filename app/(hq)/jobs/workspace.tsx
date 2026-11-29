@@ -395,10 +395,12 @@ function CvUpload({ me, refresh, say, onDone, compact }: Omit<Common, "go"> & { 
     setStep(1);
     const timers = [1800, 4200, 9000, 16000].map((ms, i) => window.setTimeout(() => setStep((s) => Math.max(s, i + 2)), ms));
     try {
-      const r = await api<{ result: { delivered: number } | null }>("cv", { method: "POST", body: form });
+      const r = await api<{ result: { delivered: number; pool: number } | null }>("cv", { method: "POST", body: form });
       setStep(steps.length);
       await refresh();
-      say(r.result?.delivered ? `Your first ${r.result.delivered} roles are in` : "CV saved. 3sixty is hunting.");
+      say(r.result?.pool
+        ? `${r.result.pool >= 100 ? "100+" : r.result.pool} roles match your CV (30–100%), all from company careers pages. ${r.result.delivered ? `Your first ${r.result.delivered} are in; more arrive every day.` : "They arrive daily on your plan."}`
+        : "CV saved. 3sixty is hunting.");
       onDone?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed");
