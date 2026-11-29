@@ -10,7 +10,7 @@ import { checkLocally } from "../jobs/cv-local";
 type CvBrief = { name: string | null; updated: number | null; headline?: string; titles: string[]; skills: string[] } | null;
 type Me = { user: { name: string; email: string }; mode: "jobs" | "own"; jobsCv: CvBrief; gigCv: CvBrief; saved_query: string; jobsAccess: boolean };
 type Gig = { id: string; source: string; title: string; text: string; url: string; posted: number; budget: string; who: string; tags: string[]; score: number };
-type Result = { gigs: Gig[]; sources: { name: string; ok: boolean; count: number; ms: number }[]; hours: number; terms: string[]; took: number; cached: boolean; elsewhere: { name: string; url: string }[] };
+type Result = { gigs: Gig[]; sources: { name: string; ok: boolean; count: number; ms: number }[]; hours: number; terms: string[]; related?: string[]; took: number; cached: boolean; elsewhere: { name: string; url: string }[] };
 
 const SUGGEST = ["Logo design", "WordPress", "Shopify", "React", "Video editing", "Copywriting", "Data entry", "Virtual assistant", "Translation", "UI/UX design", "Python script", "SEO"];
 const HOURS = [1, 3, 6, 12];
@@ -194,6 +194,7 @@ export default function GigDesk() {
             <div>
               <h2>{list.length} gig{list.length === 1 ? "" : "s"} <span>in the last {res.hours}h</span></h2>
               <p>{fresh ? <><i className="gd-dot" /> {fresh} posted in the last hour · </> : null}searched {res.terms.slice(0, 6).join(", ")}{res.terms.length > 6 ? "…" : ""} in {(res.took / 1000).toFixed(1)}s</p>
+              {res.related?.length ? <p className="gd-related">Also searched related work: {res.related.join(" · ")}</p> : null}
             </div>
             <div className="gd-results-actions">
               <label className="gd-live"><input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} /> Live (refresh every 5 min)</label>

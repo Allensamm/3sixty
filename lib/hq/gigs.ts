@@ -15,7 +15,7 @@ export type Gig = {
   tags: string[];
   score: number;
 };
-export type GigSearch = { gigs: Gig[]; sources: { name: string; ok: boolean; count: number; ms: number }[]; hours: number; terms: string[]; took: number; cached: boolean };
+export type GigSearch = { gigs: Gig[]; sources: { name: string; ok: boolean; count: number; ms: number }[]; hours: number; terms: string[]; related: string[]; took: number; cached: boolean };
 
 const UA = "3sixty-gigs/1.0 (+https://github.com/Allensamm/3sixty)";
 const HOUR = 3_600_000;
@@ -43,17 +43,78 @@ export function termsFrom(q: string) {
 }
 const words = (t: string) => t.toLowerCase().split(/[^a-z0-9+#.]+/).filter((w) => w.length > 1 && !STOP.has(w));
 
-function scoreGig(g: Omit<Gig, "score">, terms: string[], now: number, hours: number) {
-  const title = g.title.toLowerCase(), body = (g.text + " " + g.tags.join(" ")).toLowerCase();
-  let s = 0, hit = false;
+/** Crude English stemmer: "assistance", "assistant", "assisting" → "assist". Good enough for matching. */
+export function stem(w: string) {
+  let x = w.toLowerCase().replace(/[^a-z0-9+#]/g, "");
+  if (x.length <= 4) return x;
+  for (const suf of ["ances", "ance", "ants", "ant", "ings", "ing", "ers", "er", "ors", "or", "ions", "ion", "ists", "ist", "ed", "es", "s"])
+    if (x.endsWith(suf) && x.length - suf.length >= 4) { x = x.slice(0, -suf.length); break; }
+  return x;
+}
+const stems = (t: string) => words(t).map(stem);
+
+// Related searches for common kinds of freelance work, so "VA" also finds the admin,
+// inbox and scheduling gigs a VA does. Matched on stems, so plurals and -ing forms count.
+const FAMILIES: string[][] = [
+  ["virtual assistant", "va", "virtual assistance", "personal assistant", "executive assistant", "administrative support", "data entry", "email handling", "customer service", "admin support", "calendar management", "appointment setting", "web search", "inbox management", "online assistant"],
+  ["graphic design", "logo design", "graphic designer", "brand identity", "logo", "canva", "flyer design", "illustrator", "banner design"],
+  ["wordpress", "website", "web developer", "web development", "elementor", "landing page", "wix", "webflow", "squarespace"],
+  ["shopify", "ecommerce", "e-commerce", "online store", "woocommerce", "product listing", "amazon listing"],
+  ["video editing", "video editor", "youtube editing", "premiere pro", "reels", "short form video", "after effects", "capcut"],
+  ["copywriting", "copywriter", "content writing", "content writer", "blog writing", "article writing", "ghostwriting", "seo writing"],
+  ["social media", "social media manager", "social media marketing", "instagram", "tiktok", "community manager", "content creator"],
+  ["translation", "translator", "localization", "transcription", "subtitles", "proofreading"],
+  ["customer support", "customer service", "chat support", "call center", "help desk", "live chat", "support agent"],
+  ["bookkeeping", "bookkeeper", "quickbooks", "accounting", "xero", "invoicing", "payroll"],
+  ["seo", "search engine optimization", "keyword research", "backlinks", "link building", "google ranking"],
+  ["ui/ux", "ux design", "ui design", "figma", "app design", "web design", "product design"],
+  ["react", "next.js", "frontend developer", "front end", "javascript", "typescript", "vue"],
+  ["python", "automation", "web scraping", "scraper", "data analysis", "script", "bot"],
+  ["mobile app", "flutter", "react native", "ios app", "android app", "app developer"],
+  ["lead generation", "cold calling", "appointment setter", "sales", "b2b leads", "telemarketing"],
+  ["data entry", "excel", "spreadsheet", "pdf conversion", "typing", "copy paste"],
+  ["voice over", "voiceover", "voice actor", "narration", "podcast editing"],
+];
+const famKey = (t: string) => stems(t).join(" ");
+const FAMILY_INDEX = new Map<string, number>();
+FAMILIES.forEach((f, i) => f.forEach((t) => FAMILY_INDEX.set(famKey(t), i)));
+/** Related search terms for what the user typed (never more than 8). */
+export function related(terms: string[]) {
+  const out = new Set<string>();
   for (const t of terms) {
-    if (title.includes(t)) { s += 40; hit = true; continue; }
-    if (body.includes(t)) { s += 22; hit = true; continue; }
-    const ws = words(t);
-    if (!ws.length) continue;
-    const inTitle = ws.filter((w) => title.includes(w)).length, inBody = ws.filter((w) => body.includes(w)).length;
-    if (inTitle === ws.length) { s += 30; hit = true; } else if (inBody === ws.length) { s += 16; hit = true; } else s += inTitle * 5 + inBody * 2;
+    const i = FAMILY_INDEX.get(famKey(t));
+    if (i !== undefined) FAMILIES[i].forEach((x) => out.add(x));
   }
+  terms.forEach((t) => out.delete(t));
+  // Skip near-duplicates of what was typed ("virtual assistance" vs "virtual assistant").
+  const typed = new Set(terms.map(famKey));
+  return [...out].filter((x) => !typed.has(famKey(x)) && x.length > 2).slice(0, 10);
+}
+
+function scoreGig(g: Omit<Gig, "score">, terms: string[], extra: string[], now: number, hours: number) {
+  // Category labels (e.g. Freelancer's "Virtual Assistant", "Data Entry") are as reliable as the title.
+  const head = g.title + " | " + g.tags.join(" | ");
+  const titleStems = new Set(stems(head)), bodyStems = new Set(stems(g.text));
+  const title = head.toLowerCase(), body = g.text.toLowerCase();
+  let s = 0, hit = false;
+  const has = (txt: string, set: Set<string>, t: string, ts: string[]) => (t.length <= 3 ? new RegExp(`\\b${t}\\b`, "i").test(txt) : txt.includes(t) || ts.every((x) => set.has(x)));
+  // What the user typed counts in the title or the description. Related work only
+  // qualifies a gig when it's in the title: descriptions mention too much in passing.
+  for (const t of terms) {
+    const ts = stems(t);
+    if (!ts.length) continue;
+    if (has(title, titleStems, t, ts)) { s += 40; hit = true; }
+    else if (has(body, bodyStems, t, ts)) { s += 22; hit = true; }
+    else s += ts.filter((x) => titleStems.has(x)).length * 5 + ts.filter((x) => bodyStems.has(x)).length * 2;
+  }
+  let rel = 0;
+  for (const t of extra) {
+    const ts = stems(t);
+    if (!ts.length) continue;
+    if (has(title, titleStems, t, ts)) { rel = Math.max(rel, 30); hit = true; }
+    else if (has(body, bodyStems, t, ts)) rel = Math.max(rel, rel ? rel + 3 : 6);
+  }
+  s += rel;
   if (!hit) return 0;
   const age = (now - g.posted) / (hours * HOUR);
   return Math.round(Math.min(60, s) + 40 * Math.max(0, 1 - age));
@@ -63,11 +124,25 @@ function scoreGig(g: Omit<Gig, "score">, terms: string[], now: number, hours: nu
 
 type Src = (terms: string[], since: number) => Promise<Omit<Gig, "score">[]>;
 
+// Freelancer's ~3,500 skill categories ("Virtual Assistant", "Data Entry"…), loaded once per server.
+let flCats: { at: number; byStem: Map<string, number> } | null = null;
+async function freelancerCategories() {
+  if (flCats && Date.now() - flCats.at < 24 * HOUR) return flCats.byStem;
+  const d = await getJSON<{ result: { id: number; name: string }[] }>("https://www.freelancer.com/api/projects/0.1/jobs/", 9000);
+  flCats = { at: Date.now(), byStem: new Map(d.result.map((j) => [stems(j.name).join(" "), j.id])) };
+  return flCats.byStem;
+}
+
 const freelancer: Src = async (terms, since) => {
-  const qs = terms.slice(0, 4);
-  const runs = await Promise.allSettled(qs.map((q) =>
+  const qs = terms.slice(0, 9);
+  // Everything posted in matching categories, not just keyword hits.
+  const cats = await freelancerCategories().catch(() => new Map<string, number>());
+  const ids = [...new Set(terms.map((t) => cats.get(stems(t).join(" "))).filter((x): x is number => !!x))].slice(0, 12);
+  const urls = qs.map((q) => `https://www.freelancer.com/api/projects/0.1/projects/active/?query=${encodeURIComponent(q)}&limit=100&sort_field=time_submitted&full_description=true&job_details=true`);
+  if (ids.length) urls.push(`https://www.freelancer.com/api/projects/0.1/projects/active/?${ids.map((i) => "jobs%5B%5D=" + i).join("&")}&limit=100&sort_field=time_submitted&full_description=true&job_details=true`);
+  const runs = await Promise.allSettled(urls.map((u) =>
     getJSON<{ result: { projects: { id: number; title: string; seo_url: string; preview_description?: string; description?: string; time_submitted: number; type: string; budget?: { minimum?: number; maximum?: number | null }; currency?: { sign?: string; code?: string }; jobs?: { name: string }[]; bid_stats?: { bid_count?: number } }[] } }>(
-      `https://www.freelancer.com/api/projects/0.1/projects/active/?query=${encodeURIComponent(q)}&limit=60&sort_field=time_submitted&full_description=true&job_details=true`),
+      u),
   ));
   const out: Omit<Gig, "score">[] = [];
   for (const r of runs) {
@@ -110,7 +185,8 @@ const hackerNews: Src = async (terms, since) => {
 };
 
 const mastodon: Src = async (terms, since) => {
-  const tags = ["hiring", "fedihire", "freelance", "getfedihired", "remotework", "gig", ...terms.flatMap((t) => words(t)).filter((w) => /^[a-z0-9]{3,24}$/.test(w)).slice(0, 2)];
+  const own = terms.slice(0, 4).map((t) => t.toLowerCase().replace(/[^a-z0-9]/g, "")).filter((w) => /^[a-z0-9]{3,30}$/.test(w));
+  const tags = ["hiring", "fedihire", "freelance", "getfedihired", "remotework", "gig", ...own];
   const runs = await Promise.allSettled([...new Set(tags)].map((tag) =>
     getJSON<{ id: string; url: string; created_at: string; content: string; visibility: string; sensitive: boolean; reblog: unknown; account: { acct: string; bot: boolean; display_name: string }; tags: { name: string }[] }[]>(
       `https://mastodon.social/api/v1/timelines/tag/${tag}?limit=40`, 7000),
@@ -179,7 +255,54 @@ const arbeitnow: Src = async (_terms, since) => {
       who: `${j.company_name} · ${j.remote ? "Remote" : j.location}`, tags: [...(j.job_types ?? []), ...(j.tags ?? []).slice(0, 3)] }));
 };
 
-const SOURCES: [string, Src][] = [["Freelancer", freelancer], ["Hacker News", hackerNews], ["Mastodon", mastodon], ["Remotive", remotive], ["Jobicy", jobicy], ["Himalayas", himalayas], ["Arbeitnow", arbeitnow]];
+const decode = (s: string) => s.replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+const wwr: Src = async (_terms, since) => {
+  const r = await fetch("https://weworkremotely.com/remote-jobs.rss", { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(9000), cache: "no-store" });
+  if (!r.ok) throw new Error(String(r.status));
+  const xml = await r.text();
+  const tag = (item: string, t: string) => decode(item.match(new RegExp(`<${t}>([\\s\\S]*?)</${t}>`))?.[1] ?? "").trim();
+  return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => m[1])
+    .map((it) => ({ it, posted: Date.parse(tag(it, "pubDate")), type: tag(it, "type") }))
+    .filter((x) => x.posted >= since && GIG_TYPES.test(x.type))
+    .map(({ it, posted, type }) => {
+      const [company, ...rest] = tag(it, "title").split(": ");
+      return { id: "ww:" + tag(it, "guid"), source: "We Work Remotely", title: rest.join(": ") || company, text: clip(strip(tag(it, "description")), 600), url: tag(it, "link"),
+        posted, budget: "", who: `${company} · ${tag(it, "region") || "Remote"}`, tags: [type, tag(it, "category")].filter(Boolean) };
+    });
+};
+
+// Bluesky's search needs a signed-in account. With BSKY_HANDLE + BSKY_APP_PASSWORD (an app
+// password from Settings → App passwords) it searches public posts through the official API.
+let bskyToken: { jwt: string; at: number } | null = null;
+const bluesky: Src = async (terms, since) => {
+  const handle = process.env.BSKY_HANDLE, pass = process.env.BSKY_APP_PASSWORD;
+  if (!handle || !pass) return [];
+  if (!bskyToken || Date.now() - bskyToken.at > 60 * 60_000) {
+    const r = await fetch("https://bsky.social/xrpc/com.atproto.server.createSession", { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": UA }, body: JSON.stringify({ identifier: handle, password: pass }), signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error("bluesky auth " + r.status);
+    bskyToken = { jwt: ((await r.json()) as { accessJwt: string }).accessJwt, at: Date.now() };
+  }
+  const runs = await Promise.allSettled(terms.slice(0, 4).map(async (t) => {
+    const r = await fetch(`https://bsky.social/xrpc/app.bsky.feed.searchPosts?q=${encodeURIComponent(`${t} (hiring OR "looking for" OR freelance OR contract)`)}&sort=latest&since=${new Date(since).toISOString()}&limit=100`,
+      { headers: { Authorization: `Bearer ${bskyToken!.jwt}`, "User-Agent": UA }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error(String(r.status));
+    return ((await r.json()) as { posts: { uri: string; author: { handle: string; displayName?: string }; record: { text: string; createdAt: string } }[] }).posts;
+  }));
+  const out: Omit<Gig, "score">[] = [];
+  for (const r of runs) {
+    if (r.status !== "fulfilled") continue;
+    for (const p of r.value) {
+      const text = p.record.text, posted = Date.parse(p.record.createdAt);
+      if (posted < since || /\b(available for (hire|work)|hire me|commissions? (are )?open)\b/i.test(text)) continue;
+      if (!/\b(hiring|looking for|seeking|need(ed)?|wanted)\b/i.test(text)) continue;
+      out.push({ id: "bs:" + p.uri, source: "Bluesky", title: clip(text.split("\n")[0], 140), text: clip(text, 900),
+        url: `https://bsky.app/profile/${p.author.handle}/post/${p.uri.split("/").pop()}`, posted, budget: "", who: p.author.displayName || p.author.handle, tags: [] });
+    }
+  }
+  return out;
+};
+
+const SOURCES: [string, Src][] = [["Freelancer", freelancer], ["Hacker News", hackerNews], ["Mastodon", mastodon], ["Bluesky", bluesky], ["We Work Remotely", wwr], ["Remotive", remotive], ["Jobicy", jobicy], ["Himalayas", himalayas], ["Arbeitnow", arbeitnow]];
 
 /** Live search across every source. Results are cached for 3 minutes per query. */
 export async function searchGigs(db: Database, terms: string[], hours: number): Promise<GigSearch> {
@@ -190,10 +313,12 @@ export async function searchGigs(db: Database, terms: string[], hours: number): 
   if (hit) return { ...(hit.result as GigSearch), cached: true };
 
   const since = now - h * HOUR;
+  const extra = related(terms);
+  const all = [...terms, ...extra];
   const t0 = Date.now();
   const runs = await Promise.all(SOURCES.map(async ([name, fn]) => {
     const s = Date.now();
-    try { const rows = await fn(terms, since); return { name, rows, ok: true, ms: Date.now() - s }; }
+    try { const rows = await fn(all, since); return { name, rows, ok: true, ms: Date.now() - s }; }
     catch { return { name, rows: [] as Omit<Gig, "score">[], ok: false, ms: Date.now() - s }; }
   }));
   const seen = new Set<string>(), gigs: Gig[] = [];
@@ -203,7 +328,7 @@ export async function searchGigs(db: Database, terms: string[], hours: number): 
       // Same client often reposts one project as "Title -- 2", "Title -- 3".
       const dedupe = g.source + "|" + g.title.toLowerCase().replace(/\s*--\s*\d+\s*$/, "").replace(/[^a-z0-9]+/g, " ").trim().slice(0, 70);
       if (seen.has(g.id) || seen.has(dedupe)) continue;
-      const score = scoreGig(g, terms, now, h);
+      const score = scoreGig(g, terms, extra, now, h);
       if (!score) continue;
       seen.add(g.id); seen.add(dedupe);
       gigs.push({ ...g, score });
@@ -212,7 +337,7 @@ export async function searchGigs(db: Database, terms: string[], hours: number): 
     return { name: r.name, ok: r.ok, count, ms: r.ms };
   });
   gigs.sort((a, b) => b.score - a.score || b.posted - a.posted);
-  const result: GigSearch = { gigs: gigs.slice(0, 150), sources, hours: h, terms, took: Date.now() - t0, cached: false };
+  const result: GigSearch = { gigs: gigs.slice(0, 250), sources: sources.filter((x) => x.name !== "Bluesky" || process.env.BSKY_HANDLE), hours: h, terms, related: extra, took: Date.now() - t0, cached: false };
   await db`INSERT INTO hq_gig_cache(key,at,result) VALUES(${key},${now},${JSON.stringify(result)}::jsonb)
     ON CONFLICT (key) DO UPDATE SET at=EXCLUDED.at, result=EXCLUDED.result`;
   await db`DELETE FROM hq_gig_cache WHERE at<${now - HOUR}`;

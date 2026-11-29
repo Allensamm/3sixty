@@ -127,3 +127,4 @@
   .gd-how { grid-template-columns: 1fr; }
   .gd-elsewhere { grid-template-columns: 1fr; }
 }
+.gd-related { color: #ffd7a8 !important; opacity: .8; }
