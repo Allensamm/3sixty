@@ -12,7 +12,7 @@ const decodeXml = (s: string) =>
     .replace(/&amp;/g, "&");
 
 /** Read one entry from a zip archive using its central directory. */
-function unzipEntry(buf: Buffer, name: string): Buffer | null {
+export function unzipEntry(buf: Buffer, name: string): Buffer | null {
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65_557); i--)
     if (buf.readUInt32LE(i) === 0x06054b50) {

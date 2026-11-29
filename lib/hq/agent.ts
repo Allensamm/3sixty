@@ -31,7 +31,10 @@ function allowance(user: User, delivered: number, deliveredToday: number, now: n
 }
 
 /** Ready to apply: a CV on file plus a cover letter (written with 3sixty or uploaded). */
-export const PERFECT_PER_DAY = 10;
+/** Roles matching at least this much of the CV are recommended (best first). */
+export const MIN_SCORE = 30;
+/** Most roles checked and delivered in one run, so a sweep stays quick even on big plans. */
+const MAX_PER_RUN = 60;
 export async function applicationReady(db: Database, userId: string) {
   const [r] = await db`SELECT
     EXISTS (SELECT 1 FROM hq_profiles WHERE user_id=${userId}) AS cv,
@@ -41,26 +44,38 @@ export async function applicationReady(db: Database, userId: string) {
   return !!(r?.cv && r?.letter);
 }
 
-async function deliverPerfect(db: Database, userId: string, profile: Profile, n: number, now: number) {
+/**
+ * Deliver the best undelivered matches (30–100%), 100% fits first, each confirmed with
+ * the employer's job system as still hiring just before it goes out. Closed postings are
+ * retired; postings that can't be confirmed right now wait for the next run.
+ */
+async function deliverVerified(db: Database, userId: string, profile: Profile, n: number, now: number) {
+  n = Math.min(n, MAX_PER_RUN);
   if (n <= 0) return [];
   resetLiveCache();
   const cands = (await db`SELECT r.*, m.score FROM hq_matches m JOIN hq_roles r ON r.id=m.role_id
-    WHERE m.user_id=${userId} AND m.delivered IS NULL AND r.open AND m.score>=70
-    ORDER BY m.score DESC, r.posted DESC LIMIT 80`) as (Role & { score: number })[];
-  const fits = cands.map((r) => ({ r, fit: perfectFit(profile, r, now) })).filter((x) => x.fit.ok) as { r: Role & { score: number }; fit: { ok: true; reasons: string[] } }[];
+    WHERE m.user_id=${userId} AND m.delivered IS NULL AND r.open AND m.score>=${MIN_SCORE}
+    ORDER BY m.score DESC, r.posted DESC LIMIT ${Math.max(40, n * 3)}`) as (Role & { score: number })[];
+  const ranked = cands.map((r) => ({ r, fit: perfectFit(profile, r, now) }))
+    .sort((a, b) => Number(b.fit.ok) - Number(a.fit.ok) || b.r.score - a.r.score);
   const out: { role_id: string; score: number; title: string; company: string }[] = [];
-  // Check live status six at a time, stopping once the day's allowance is filled.
-  for (let i = 0; i < fits.length && out.length < n; i += 6) {
-    const batch = fits.slice(i, i + 6);
+  for (let i = 0; i < ranked.length && out.length < n; i += 8) {
+    const batch = ranked.slice(i, i + 8);
     const live = await Promise.all(batch.map((x) => checkLive(x.r)));
     for (let j = 0; j < batch.length && out.length < n; j++) {
       const { r, fit } = batch[j];
       if (live[j] === "closed") { await db`UPDATE hq_roles SET open=false,updated=${now} WHERE id=${r.id}`; continue; }
-      if (live[j] !== "open") continue; // couldn't confirm: hold it back rather than risk a dead posting
-      const reasons = [...fit.reasons, "Hiring right now: checked with the employer"];
-      await db`UPDATE hq_matches SET delivered=${now},perfect=true,verified=${now},score=100,reasons=${JSON.stringify(reasons)}::jsonb
-        WHERE user_id=${userId} AND role_id=${r.id} AND delivered IS NULL`;
-      out.push({ role_id: r.id, score: 100, title: r.title, company: r.company });
+      if (live[j] !== "open") continue;
+      if (fit.ok) {
+        const reasons = [...fit.reasons, "Hiring right now: checked with the employer"];
+        await db`UPDATE hq_matches SET delivered=${now},perfect=true,verified=${now},score=100,reasons=${JSON.stringify(reasons)}::jsonb
+          WHERE user_id=${userId} AND role_id=${r.id} AND delivered IS NULL`;
+        out.push({ role_id: r.id, score: 100, title: r.title, company: r.company });
+      } else {
+        await db`UPDATE hq_matches SET delivered=${now},verified=${now},reasons=reasons || ${JSON.stringify(["Hiring right now: checked with the employer"])}::jsonb
+          WHERE user_id=${userId} AND role_id=${r.id} AND delivered IS NULL`;
+        out.push({ role_id: r.id, score: r.score, title: r.title, company: r.company });
+      }
     }
   }
   return out;
@@ -91,7 +106,7 @@ export async function runAgent(db: Database, user: User, opts: { rescore?: boole
     for (const r of roles) {
       maxSeen = Math.max(maxSeen, r.seen);
       const s = score(profile, r, now);
-      if (!s || s.score < 50) continue;
+      if (!s || s.score < MIN_SCORE) continue;
       const k = key(r.company, r.title);
       const existing = knownKeys.get(k);
       if (existing && existing !== r.id) continue;
@@ -117,29 +132,14 @@ export async function runAgent(db: Database, user: User, opts: { rescore?: boole
     COUNT(*) FILTER (WHERE delivered>${now - day}) AS today FROM hq_matches WHERE user_id=${user.id}`;
   const quota = allowance(user, counts.total, counts.today, now);
   let delivered: { role_id: string; score: number; title: string; company: string }[] = [];
-  const ready = await applicationReady(db, user.id);
-  if (ready && quota > 0) {
-    // Application-ready: only 100% fits that are verified as hiring right now, at most 10 a day.
-    delivered = await deliverPerfect(db, user.id, profile, Math.min(quota, PERFECT_PER_DAY - Number(counts.today)), now);
-  } else if (quota > 0) {
-    const pick = async (min: number, n: number) =>
-      (await db`UPDATE hq_matches m SET delivered=${now} FROM hq_roles r
-        WHERE m.role_id=r.id AND m.user_id=${user.id} AND (m.user_id,m.role_id) IN (
-          SELECT m2.user_id,m2.role_id FROM hq_matches m2 JOIN hq_roles r2 ON r2.id=m2.role_id
-          WHERE m2.user_id=${user.id} AND m2.delivered IS NULL AND r2.open AND m2.score>=${min}
-          ORDER BY m2.score DESC, r2.posted DESC LIMIT ${n})
-        RETURNING m.role_id,m.score,r.title,r.company`) as typeof delivered;
-    delivered = await pick(62, quota);
-    // A thin niche still gets its trial promise: widen to good-but-not-perfect fits.
-    if (delivered.length < quota && trialState(user, now).plan === "trial")
-      delivered = delivered.concat(await pick(50, quota - delivered.length));
-  }
+  // The plan sets how many a day (the trial is paced to 100 over 10 days).
+  if (quota > 0) delivered = await deliverVerified(db, user.id, profile, quota, now);
   if (delivered.length) {
     delivered.sort((a, b) => b.score - a.score);
     const top = delivered.slice(0, 3).map((d) => `${d.title} at ${d.company}`).join(" · ");
-    await activity(db, user.id, "match", ready
-      ? `${delivered.length} role${delivered.length > 1 ? "s" : ""} you match 100%, hiring right now`
-      : `${delivered.length} new role${delivered.length > 1 ? "s" : ""} matched to your CV`, top, "/jobs?view=matches");
+    const perfect = delivered.filter((d) => d.score === 100).length;
+    await activity(db, user.id, "match", `${delivered.length} new role${delivered.length > 1 ? "s" : ""} matched to your CV, all still hiring`,
+      (perfect ? `${perfect} you match 100%. ` : "") + top, "/jobs?view=matches");
     for (const d of delivered.filter((d) => d.score >= 85).slice(0, 3))
       await activity(db, user.id, "strong", `Strong match · ${d.score}%`, `${d.title} at ${d.company}`, "/jobs?view=matches&role=" + encodeURIComponent(d.role_id));
   }
@@ -207,7 +207,7 @@ export async function apply(db: Database, user: User, profile: Profile, cv: stri
     db, user.id, "applied",
     status === "sent" ? `Applied to ${role.title} at ${role.company}` : `Application ready · ${role.title} at ${role.company}`,
     status === "sent"
-      ? "The agent emailed your tailored cover letter and CV to the hiring team. Replies come straight to your inbox."
+      ? "3sixty emailed your tailored cover letter and CV to the hiring team. Replies come straight to your inbox."
       : "Cover letter written and tailored. Open the employer's page to submit in one step.",
     "/jobs?view=applications",
   );

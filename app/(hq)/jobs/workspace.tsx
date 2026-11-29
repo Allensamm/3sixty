@@ -10,6 +10,7 @@ import type { Activity, Application, Match, Profile, ResumeDoc, Signal } from "@
 import { ACCEPT } from "@/lib/hq/file-guard";
 import { TIERS } from "@/lib/hq/plans";
 import { checkLocally } from "./cv-local";
+import { CvCheck } from "./cv-check";
 import { CountUp, OrbitMark, Radar as RadarDial, useEntrance, Wordmark } from "../brand";
 
 // Names cycled on the radar while a sweep runs (every one of them is on the sweep list).
@@ -25,7 +26,7 @@ type Me = {
   features: { ai: boolean; mail: boolean; billing: boolean };
   cover: { name: string } | null;
   ready: boolean;
-  perfect_per_day: number;
+  daily: number;
 };
 type Resume = { id: string; title: string; role_id: string | null; ai: boolean; created: number; doc?: ResumeDoc; cover_letter?: string };
 type Service = { id: string; label: string; keywords: string[]; checked: number };
@@ -37,12 +38,12 @@ const VIEWS: { id: View; label: string; icon: typeof Home }[] = [
   { id: "resumes", label: "CV studio", icon: Sparkles },
   { id: "signals", label: "Service signals", icon: Megaphone },
   { id: "profile", label: "My CV & profile", icon: FileText },
-  { id: "agent", label: "Agent settings", icon: Bot },
+  { id: "agent", label: "3sixty settings", icon: Bot },
   { id: "billing", label: "Plan & billing", icon: CreditCard },
 ];
 const TITLES: Record<View, string> = {
   today: "Today", matches: "Your matches", applications: "Applications", resumes: "CV studio",
-  signals: "Service signals", profile: "My CV & profile", agent: "Agent settings", billing: "Plan & billing",
+  signals: "Service signals", profile: "My CV & profile", agent: "3sixty settings", billing: "Plan & billing",
   queue: "Review queue",
   payments: "Payments",
 };
@@ -102,7 +103,7 @@ export default function Workspace({ initial }: { initial: Initial }) {
 
   useEffect(() => {
     const clear = window.setTimeout(() => setToast((t) => (t.startsWith("You’re on Pro") ? "" : t)), 4200);
-    refresh().catch(() => say("Couldn't reach your agent. Retrying…"));
+    refresh().catch(() => say("Couldn't reach 3sixty. Retrying…"));
     const t = window.setInterval(() => !document.hidden && refresh().catch(() => {}), 30_000);
     return () => {
       window.clearInterval(t);
@@ -129,10 +130,10 @@ export default function Workspace({ initial }: { initial: Initial }) {
     setRunning(true);
     try {
       const r = await api<{ delivered: number; matched: number; applied: number; prepared: number }>("agent/run", { json: {} });
-      say(r.delivered ? `${r.delivered} new role${r.delivered > 1 ? "s" : ""} delivered to your feed` : r.prepared || r.applied ? `${r.applied + r.prepared} applications handled` : "All caught up. Your agent will keep watching.");
+      say(r.delivered ? `${r.delivered} new role${r.delivered > 1 ? "s" : ""} delivered to your feed` : r.prepared || r.applied ? `${r.applied + r.prepared} applications handled` : "All caught up. 3sixty will keep watching.");
       await refresh();
     } catch (e) {
-      say(e instanceof Error ? e.message : "Agent run failed");
+      say(e instanceof Error ? e.message : "Sweep failed");
     } finally {
       setRunning(false);
     }
@@ -165,8 +166,8 @@ export default function Workspace({ initial }: { initial: Initial }) {
 
   if (!me)
     return (
-      <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", color: "var(--muted)" }}>
-        <div style={{ display: "flex", gap: 12, alignItems: "center" }}><LoaderCircle className="hq-spin" /> Waking your agent…</div>
+      <div className="hq-preload" role="status" aria-label="Loading">
+        <OrbitMark size={64} />
       </div>
     );
   const t = me.trial;
@@ -176,7 +177,7 @@ export default function Workspace({ initial }: { initial: Initial }) {
       <aside className={"hq-side" + (menu ? " open" : "")}>
         <Link href="/" className="hq-wordmark" aria-label="3sixty home"><Wordmark size={20} /></Link>
         <div className="hq-agent-pill">
-          <b><span className="hq-dot" style={!t.active ? { background: "var(--muted)", animation: "none" } : undefined} />{t.active ? "Agent sweeping 24/7" : "Agent paused"}</b>
+          <b><span className="hq-dot" style={!t.active ? { background: "var(--muted)", animation: "none" } : undefined} />{t.active ? "3sixty sweeping 24/7" : "3sixty paused"}</b>
           <span>{fmt(me.world.open_roles)} open roles tracked</span>
         </div>
         <nav className="hq-nav">
@@ -270,7 +271,7 @@ function Locked({ me, go }: { me: Me; go: Common["go"] }) {
   return (
     <div className="hq-locked">
       <span className="hq-kicker">Your free trial has ended</span>
-      <h2>Your agent is paused, with {fmt(me.counts.waiting)} matched roles waiting.</h2>
+      <h2>3sixty is paused, with {fmt(me.counts.waiting)} matched roles waiting.</h2>
       <p>Pick a plan to switch your job search back on: daily matches, autopilot applications and expert CV reviews. Everything you’ve built so far is saved.</p>
       <div className="hq-locked-actions">
         <button className="hq-btn go lg" onClick={() => go("billing")}>See plans <ArrowRight /></button>
@@ -294,11 +295,11 @@ function Today({ me, activity, go, follow, refresh, say, running }: Common & { a
       <div className="hq-hero-card hq-rise">
         <div>
           <span className="hq-kicker">{t.paid ? `${t.tierName} · always on` : t.active ? `Trial · day ${Math.min(t.days, t.days - t.daysLeft + 1)} of ${t.days}` : "Trial ended"}</span>
-          <h2>{greeting()}, {firstName(me.user.name)}. {me.counts.today ? `${me.counts.today} new role${me.counts.today > 1 ? "s" : ""} today.` : "Your agent is on it."}</h2>
+          <h2>{greeting()}, {firstName(me.user.name)}. {me.counts.today ? `${me.counts.today} new role${me.counts.today > 1 ? "s" : ""} today.` : "3sixty is on it."}</h2>
           <p>
             {t.active
               ? `Hunting for ${me.profile.targetTitles.slice(0, 2).join(" and ") || "your next role"} across the market. ${fmt(me.world.new_today)} new roles appeared in the last 24 hours.`
-              : `${fmt(me.counts.waiting)} matched roles are waiting behind your paused agent. Upgrade to see them and keep hunting.`}
+              : `${fmt(me.counts.waiting)} matched roles are waiting while 3sixty is paused. Upgrade to see them and keep hunting.`}
           </p>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             {t.active ? (
@@ -314,7 +315,7 @@ function Today({ me, activity, go, follow, refresh, say, running }: Common & { a
             value={me.counts.delivered}
             target={t.paid ? null : t.target}
             scanning={running}
-            caption={running ? "sweeping now" : t.paid ? `${t.tierName} agent` : `of ${t.target} roles`}
+            caption={running ? "sweeping now" : t.paid ? `3sixty ${t.tierName}` : `of ${t.target} roles`}
             ticker={SWEEP_NAMES}
           />
         </div>
@@ -327,7 +328,7 @@ function Today({ me, activity, go, follow, refresh, say, running }: Common & { a
       </div>
       <div className="hq-grid-2">
         <section className="hq-panel">
-          <div className="hq-panel-head"><ActivityIcon style={{ width: 17, color: "var(--mint)" }} /><h2>Agent activity</h2><div className="right"><span className="hq-chip mint"><span className="hq-dot" /> live</span></div></div>
+          <div className="hq-panel-head"><ActivityIcon style={{ width: 17, color: "var(--mint)" }} /><h2>3sixty activity</h2><div className="right"><span className="hq-chip mint"><span className="hq-dot" /> live</span></div></div>
           <div className="hq-activity">
             {activity.length ? activity.slice(0, 25).map((a) => {
               const I = ACT_ICON[a.kind] ?? Bell;
@@ -338,7 +339,7 @@ function Today({ me, activity, go, follow, refresh, say, running }: Common & { a
                   <time>{ago(a.created)}</time>
                 </a>
               );
-            }) : <div className="hq-empty"><ActivityIcon /><p>Your agent’s work shows up here as it happens.</p></div>}
+            }) : <div className="hq-empty"><ActivityIcon /><p>3sixty’s work shows up here as it happens.</p></div>}
           </div>
         </section>
         <div style={{ display: "grid", gap: 18 }}>
@@ -357,9 +358,9 @@ function Today({ me, activity, go, follow, refresh, say, running }: Common & { a
             <div className="hq-panel-head"><Zap style={{ width: 17, color: "var(--gold)" }} /><h2>Next best moves</h2></div>
             <div className="hq-activity">
               {[
-                !me.user.autopilot && { t: "Turn on autopilot", d: "Let your agent prepare applications for your strongest matches daily.", v: "agent" as View, i: Bot },
+                !me.user.autopilot && { t: "Turn on autopilot", d: "Let 3sixty prepare applications for your strongest matches daily.", v: "agent" as View, i: Bot },
                 me.counts.resumes === 0 && { t: "Get your headhunter-grade CV", d: "A rewrite that wins the six-second skim and the ATS.", v: "resumes" as View, i: Sparkles },
-                me.counts.signals === 0 && { t: "Do freelance work too?", d: "Tell your agent your services and it will find people asking for them.", v: "signals" as View, i: Megaphone },
+                me.counts.signals === 0 && { t: "Do freelance work too?", d: "Tell 3sixty your services and it will find people asking for them.", v: "signals" as View, i: Megaphone },
                 { t: "Review today’s strongest fits", d: "Open a match to apply or tailor your CV in one click.", v: "matches" as View, i: Target },
               ].filter(Boolean).slice(0, 3).map((x) => x && (
                 <a key={x.t} className="hq-act" href="#" onClick={(e) => { e.preventDefault(); go(x.v); }}>
@@ -387,7 +388,7 @@ function CvUpload({ me, refresh, say, onDone, compact }: Omit<Common, "go"> & { 
   const [step, setStep] = useState(-1);
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
-  const steps = ["Checking your file for safety on this device", "Reading your CV like a recruiter", "Building your candidate profile", "Scanning the hiring market", "Scoring every role against your CV", "Delivering your first matches"];
+  const steps = ["Checking your file for safety on this device", "Reading your CV like a hiring manager", "Building your candidate profile", "Scanning the hiring market", "Scoring every role against your CV", "Delivering your first matches"];
   async function send(form: FormData) {
     setError("");
     setStep(0);
@@ -397,7 +398,7 @@ function CvUpload({ me, refresh, say, onDone, compact }: Omit<Common, "go"> & { 
       const r = await api<{ result: { delivered: number } | null }>("cv", { method: "POST", body: form });
       setStep(steps.length);
       await refresh();
-      say(r.result?.delivered ? `Your first ${r.result.delivered} roles are in` : "CV saved. Your agent is hunting.");
+      say(r.result?.delivered ? `Your first ${r.result.delivered} roles are in` : "CV saved. 3sixty is hunting.");
       onDone?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed");
@@ -465,8 +466,8 @@ function Onboarding(props: Common) {
     <div style={{ maxWidth: 760, margin: "20px auto", display: "grid", gap: 22 }} className="hq-rise">
       <div>
         <span className="hq-kicker">Step 1 of 1</span>
-        <h2 className="hq-h2" style={{ fontSize: 40, marginBottom: 10 }}>Hand your agent your CV, {firstName(props.me.user.name)}.</h2>
-        <p className="hq-sub">It reads it like a seasoned recruiter, works out the roles you should be put forward for, and delivers your first matches in about a minute.</p>
+        <h2 className="hq-h2" style={{ fontSize: 40, marginBottom: 10 }}>Hand 3sixty your CV, {firstName(props.me.user.name)}.</h2>
+        <p className="hq-sub">It reads it like a seasoned hiring manager, works out the roles you should be put forward for, and delivers your first matches in about a minute.</p>
       </div>
       <CvUpload {...props} />
       <div style={{ display: "flex", gap: 20, flexWrap: "wrap", color: "var(--muted)", fontSize: 13.5 }}>
@@ -502,7 +503,7 @@ function Matches({ me, openRole, setOpenRole, go, say, refresh, setResumeId }: C
   async function mark(id: string, status: "saved" | "dismissed" | "new") {
     await api("match", { json: { role_id: id, status } });
     setRows((r) => r?.filter((x) => x.id !== id) ?? null);
-    say(status === "saved" ? "Saved for later" : status === "dismissed" ? "Dismissed. Your agent learns what you skip." : "Moved back to new");
+    say(status === "saved" ? "Saved for later" : status === "dismissed" ? "Dismissed. 3sixty learns what you skip." : "Moved back to new");
   }
   if (!me.profile) return <Onboarding me={me} refresh={refresh} say={say} go={go} />;
   return (
@@ -528,7 +529,7 @@ function Matches({ me, openRole, setOpenRole, go, say, refresh, setResumeId }: C
         <div className="hq-empty">
           <Target />
           <h3>{tab === "new" ? "No new matches right now" : `Nothing ${tab} yet`}</h3>
-          <p>{tab === "new" ? "Your agent re-scans the market every few hours and drops new fits here. Widen your target titles to see more." : "Roles you act on will collect here."}</p>
+          <p>{tab === "new" ? "3sixty re-scans the market every few hours and drops new fits here. Widen your target titles to see more." : "Roles you act on will collect here."}</p>
           {tab === "new" && <button className="hq-btn" onClick={() => go("profile")}>Adjust what I’m hunting for</button>}
         </div>
       ) : (
@@ -593,6 +594,7 @@ function RoleDrawer({ id, me, close, say, go, refresh, setResumeId, onApplied }:
       setBusy("");
     }
   }
+  const [checking, setChecking] = useState(false);
   async function tailor() {
     setBusy("cv");
     say("Your headhunter is tailoring your CV for this role…");
@@ -629,11 +631,13 @@ function RoleDrawer({ id, me, close, say, go, refresh, setResumeId, onApplied }:
                 <button className="hq-btn primary" onClick={apply} disabled={!!busy || !me.trial.active || r.status === "applied"}>
                   {busy === "apply" ? <LoaderCircle className="hq-spin" /> : <Send />}{r.status === "applied" ? "Applied" : r.contact_email && me.user.email_apply && me.features.mail ? "Apply for me" : "Prepare my application"}
                 </button>
+                <button className="hq-btn go" onClick={() => setChecking(true)} disabled={!me.profile}><ScanSearch /> Check my CV for this job</button>
                 <button className="hq-btn" onClick={tailor} disabled={!!busy || !me.trial.active}>{busy === "cv" ? <LoaderCircle className="hq-spin" /> : <Sparkles />} Tailor my CV</button>
                 <a className="hq-btn ghost" href={r.url} target="_blank" rel="noreferrer noopener">Employer page <ExternalLink /></a>
               </div>
             </div>
             <div className="hq-drawer-body">
+              {checking && <CvCheck roleId={r.id} title={`${r.title} · ${r.company}`} onClose={() => setChecking(false)} say={say} />}
               {letter && (
                 <div style={{ display: "grid", gap: 12 }}>
                   <div className="hq-note">{letter.status === "sent" ? "Sent. Your cover letter and CV went to the hiring team, and replies will come to your email." : "Ready. Copy the cover letter, then submit on the employer’s application page with your CV."}</div>
@@ -644,7 +648,7 @@ function RoleDrawer({ id, me, close, say, go, refresh, setResumeId, onApplied }:
                   </div>
                 </div>
               )}
-              <div><h4>Why your agent picked this</h4><div className="hq-why">{r.reasons.map((x) => <div key={x}><Check />{x}</div>)}</div></div>
+              <div><h4>Why 3sixty picked this</h4><div className="hq-why">{r.reasons.map((x) => <div key={x}><Check />{x}</div>)}</div></div>
               {r.detail && <div><h4>About the role</h4><div className="hq-detail">{r.detail}</div></div>}
             </div>
           </>
@@ -676,7 +680,7 @@ function Applications({ say, go }: { say: (m: string) => void; go: (v: View) => 
     return (
       <div className="hq-empty">
         <Send /><h3>No applications yet</h3>
-        <p>Open any match and choose “Prepare my application”, or switch on autopilot and your agent will do it for you every day.</p>
+        <p>Open any match and choose “Prepare my application”, or switch on autopilot and 3sixty will do it for you every day.</p>
         <button className="hq-btn primary" onClick={() => go("matches")}>Go to matches</button>
       </div>
     );
@@ -691,7 +695,7 @@ function Applications({ say, go }: { say: (m: string) => void; go: (v: View) => 
               {list.map((a) => (
                 <div key={a.id} className="hq-app-card">
                   <b>{a.title}</b>
-                  <span>{a.company} · {a.by_agent ? "by your agent" : "by you"} · {ago(a.updated)} ago</span>
+                  <span>{a.company} · {a.by_agent ? "by 3sixty" : "by you"} · {ago(a.updated)} ago</span>
                   <div className="row">
                     <select value={a.status} onChange={(e) => move(a, e.target.value as Application["status"])} aria-label="Status">
                       <option value="prepared">Ready to submit</option><option value="submitted">I submitted it</option><option value="sent">Sent by email</option>
@@ -850,7 +854,7 @@ function Signals({ me, say, refresh }: Omit<Common, "go">) {
         <section className="hq-panel">
           <div className="hq-panel-head"><Megaphone style={{ width: 17, color: "var(--violet)" }} /><h2>What do you offer?</h2></div>
           <form className="hq-panel-body" style={{ display: "grid", gap: 14 }} onSubmit={add}>
-            <p style={{ margin: 0, color: "var(--muted)", fontSize: 14, lineHeight: 1.55 }}>Your agent watches public posts for people asking for your service, and alerts you so you can reach out first.</p>
+            <p style={{ margin: 0, color: "var(--muted)", fontSize: 14, lineHeight: 1.55 }}>3sixty watches public posts for people asking for your service, and alerts you so you can reach out first.</p>
             <label className="hq-label">Service<input className="hq-input" placeholder="e.g. Brand design" value={label} onChange={(e) => setLabel(e.target.value)} required minLength={2} maxLength={80} /></label>
             <label className="hq-label">Keywords people would use (comma separated)<input className="hq-input" placeholder="brand designer, logo designer, branding" value={kw} onChange={(e) => setKw(e.target.value)} required /></label>
             <button className="hq-btn primary" disabled={busy || data.services.length >= 5}>{busy ? <LoaderCircle className="hq-spin" /> : <Plus />} Watch for this</button>
@@ -887,7 +891,7 @@ function Signals({ me, say, refresh }: Omit<Common, "go">) {
                 </div>
               </div>
             </div>
-          )) : <div className="hq-empty"><Megaphone /><p>{data.services.length ? "No one has asked yet this week. Your agent keeps watching and will alert you." : "Add a service and your agent starts listening."}</p></div>}
+          )) : <div className="hq-empty"><Megaphone /><p>{data.services.length ? "No one has asked yet this week. 3sixty keeps watching and will alert you." : "Add a service and 3sixty starts listening."}</p></div>}
         </div>
       </section>
     </div>
@@ -934,10 +938,10 @@ function ReadyPanel({ me, refresh, say }: { me: Me; refresh: () => Promise<Me>; 
       <div className="hq-ready-main">
         <span className="hq-ready-icon">{me.ready ? <BadgeCheck /> : <Target />}</span>
         <div>
-          <h2>{me.ready ? "Application-ready: 100% fits only" : "Get application-ready"}</h2>
+          <h2>{me.ready ? "You’re application-ready" : "Get application-ready"}</h2>
           <p>{me.ready
-            ? `Your agent now sends only roles you match on every point (title, seniority, location, skills, freshness), each checked with the employer as hiring right now. Up to ${me.perfect_per_day} a day.`
-            : `Add a cover letter and your agent switches to precision mode: only roles you match 100%, verified as still hiring, up to ${me.perfect_per_day} a day.`}</p>
+            ? `Your CV and cover letter are on file. Every day 3sixty sends up to ${me.daily} roles that match 30–100% of your CV, best fits first, each checked with the employer as hiring right now.`
+            : `Add a cover letter so every application is ready to send. 3sixty adapts it for each role, and keeps sending up to ${me.daily} still-hiring roles a day that match 30–100% of your CV.`}</p>
           <div className="hq-ready-steps">{steps.map((s) => <span key={s.label} className={s.done ? "done" : ""}>{s.done ? <CheckCircle2 /> : <Clock />}<b>{s.label}</b><small>{s.hint}</small></span>)}</div>
         </div>
         <div className="hq-ready-acts">
@@ -948,7 +952,7 @@ function ReadyPanel({ me, refresh, say }: { me: Me; refresh: () => Promise<Me>; 
       </div>
       {open && (
         <div className="hq-panel-body" style={{ display: "grid", gap: 10 }}>
-          <textarea className="hq-input" rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste your cover letter. Your agent adapts it for each role you apply to." />
+          <textarea className="hq-input" rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste your cover letter. 3sixty adapts it for each role you apply to." />
           <button className="hq-btn primary sm" style={{ justifySelf: "start" }} disabled={busy || text.trim().length < 120} onClick={() => { const fd = new FormData(); fd.append("text", text); void send(fd); }}><Check /> Save cover letter</button>
         </div>
       )}
@@ -966,14 +970,14 @@ function ProfileView({ me, refresh, say, go }: Common) {
     try {
       const r = await api<{ result: { delivered: number } | null }>("profile", { json: { targetTitles: p!.targetTitles, skills: p!.skills, locations: p!.locations, workMode: p!.workMode, seniority: p!.seniority } });
       await refresh();
-      say(r.result?.delivered ? `Saved. ${r.result.delivered} new roles fit your updated profile.` : "Saved. Your agent re-scored every role.");
+      say(r.result?.delivered ? `Saved. ${r.result.delivered} new roles fit your updated profile.` : "Saved. 3sixty re-scored every role.");
     } catch (e) { say(e instanceof Error ? e.message : "Couldn't save"); } finally { setBusy(false); }
   }
   return (
     <div className="hq-grid-2">
       <ReadyPanel me={me} refresh={refresh} say={say} />
       <section className="hq-panel">
-        <div className="hq-panel-head"><Target style={{ width: 17, color: "var(--mint)" }} /><h2>What your agent hunts for</h2><div className="right"><button className="hq-btn primary sm" onClick={save} disabled={busy}>{busy ? <LoaderCircle className="hq-spin" /> : <Check />} Save & re-score</button></div></div>
+        <div className="hq-panel-head"><Target style={{ width: 17, color: "var(--mint)" }} /><h2>What 3sixty hunts for</h2><div className="right"><button className="hq-btn primary sm" onClick={save} disabled={busy}>{busy ? <LoaderCircle className="hq-spin" /> : <Check />} Save & re-score</button></div></div>
         <div className="hq-panel-body" style={{ display: "grid", gap: 20 }}>
           <ChipEditor label="Target job titles" values={p.targetTitles} onChange={(v) => setP({ ...p, targetTitles: v.slice(0, 8) })} placeholder="e.g. Product Designer" />
           <ChipEditor label="Skills" values={p.skills} onChange={(v) => setP({ ...p, skills: v.slice(0, 40) })} placeholder="e.g. Figma" />
@@ -1001,7 +1005,7 @@ function ProfileView({ me, refresh, say, go }: Common) {
           </div>
         </section>
         <section className="hq-panel">
-          <div className="hq-panel-head"><h2>How your agent sees you</h2></div>
+          <div className="hq-panel-head"><h2>How 3sixty sees you</h2></div>
           <div className="hq-panel-body" style={{ display: "grid", gap: 8, fontSize: 14, color: "var(--soft)", lineHeight: 1.55 }}>
             <b style={{ color: "var(--text)", fontSize: 16 }}>{me.profile.name || me.user.name}</b>
             <span>{me.profile.headline}</span>
@@ -1030,17 +1034,17 @@ function AgentSettings({ me, refresh, say, runAgent, running }: Omit<Common, "go
     <div style={{ display: "grid", gap: 18, maxWidth: 900 }}>
       <section className="hq-panel">
         <div className="hq-panel-head"><Bot style={{ width: 17, color: "var(--mint)" }} /><h2>Autopilot</h2></div>
-        <div className="hq-toggle"><div><b>Apply for me automatically</b><p>Each day your agent prepares tailored cover letters for your strongest new matches. Where the employer takes email applications, it can send them for you.</p></div><button className={"hq-switch" + (s.autopilot ? " on" : "")} aria-pressed={s.autopilot} aria-label="Autopilot" onClick={() => save({ autopilot: !s.autopilot })} /></div>
-        <div className="hq-toggle"><div><b>Only roles scoring at least</b><p>Your agent won’t touch anything below this match score.</p></div><div className="hq-range"><input type="range" min={60} max={98} value={s.autopilot_min} onChange={(e) => setS({ ...s, autopilot_min: +e.target.value })} onMouseUp={() => save({ autopilot_min: s.autopilot_min })} onTouchEnd={() => save({ autopilot_min: s.autopilot_min })} onKeyUp={() => save({ autopilot_min: s.autopilot_min })} /><b>{s.autopilot_min}%</b></div></div>
+        <div className="hq-toggle"><div><b>Apply for me automatically</b><p>Each day 3sixty prepares tailored cover letters for your strongest new matches. Where the employer takes email applications, it can send them for you.</p></div><button className={"hq-switch" + (s.autopilot ? " on" : "")} aria-pressed={s.autopilot} aria-label="Autopilot" onClick={() => save({ autopilot: !s.autopilot })} /></div>
+        <div className="hq-toggle"><div><b>Only roles scoring at least</b><p>3sixty won’t touch anything below this match score.</p></div><div className="hq-range"><input type="range" min={60} max={98} value={s.autopilot_min} onChange={(e) => setS({ ...s, autopilot_min: +e.target.value })} onMouseUp={() => save({ autopilot_min: s.autopilot_min })} onTouchEnd={() => save({ autopilot_min: s.autopilot_min })} onKeyUp={() => save({ autopilot_min: s.autopilot_min })} /><b>{s.autopilot_min}%</b></div></div>
         <div className="hq-toggle"><div><b>Daily application limit</b><p>Quality over volume. Most hires come from a handful of well-targeted applications.</p></div><div className="hq-range"><input type="range" min={1} max={25} value={s.daily_cap} onChange={(e) => setS({ ...s, daily_cap: +e.target.value })} onMouseUp={() => save({ daily_cap: s.daily_cap })} onTouchEnd={() => save({ daily_cap: s.daily_cap })} onKeyUp={() => save({ daily_cap: s.daily_cap })} /><b>{s.daily_cap}/day</b></div></div>
-        <div className="hq-toggle"><div><b>Send email applications on my behalf</b><p>{me.features.mail ? `When a posting lists an application email, your agent sends your cover letter and CV from 3sixty with replies going to ${me.user.email}.` : "Email sending isn’t configured on this workspace yet, so applications are prepared for you to submit."}</p></div><button className={"hq-switch" + (s.email_apply ? " on" : "")} aria-pressed={s.email_apply} aria-label="Email applications" disabled={!me.features.mail} onClick={() => save({ email_apply: !s.email_apply })} /></div>
+        <div className="hq-toggle"><div><b>Send email applications on my behalf</b><p>{me.features.mail ? `When a posting lists an application email, 3sixty sends your cover letter and CV from 3sixty with replies going to ${me.user.email}.` : "Email sending isn’t configured on this workspace yet, so applications are prepared for you to submit."}</p></div><button className={"hq-switch" + (s.email_apply ? " on" : "")} aria-pressed={s.email_apply} aria-label="Email applications" disabled={!me.features.mail} onClick={() => save({ email_apply: !s.email_apply })} /></div>
       </section>
       <section className="hq-panel">
         <div className="hq-panel-head"><Bell style={{ width: 17, color: "var(--coral)" }} /><h2>Alerts</h2></div>
         <div className="hq-toggle"><div><b>Desktop notifications</b><p>Get a ping the moment a strong match lands or someone asks for your service, while 3sixty is open in a tab.</p></div>
           {perm === "granted" ? <span className="hq-chip mint">On</span> : perm === "unsupported" ? <span className="hq-chip">Not supported</span> : <button className="hq-btn sm" onClick={async () => setPerm(await Notification.requestPermission())}>Enable</button>}
         </div>
-        <div className="hq-toggle"><div><b>Daily summary in the app</b><p>A daily round-up of new roles and agent activity.</p></div><button className={"hq-switch" + (s.digest ? " on" : "")} aria-pressed={s.digest} aria-label="Daily summary" onClick={() => save({ digest: !s.digest })} /></div>
+        <div className="hq-toggle"><div><b>Daily summary in the app</b><p>A daily round-up of new roles and 3sixty activity.</p></div><button className={"hq-switch" + (s.digest ? " on" : "")} aria-pressed={s.digest} aria-label="Daily summary" onClick={() => save({ digest: !s.digest })} /></div>
       </section>
       <section className="hq-panel">
         <div className="hq-panel-head"><ScanSearch style={{ width: 17, color: "var(--sky)" }} /><h2>Coverage</h2><div className="right"><button className="hq-btn sm" onClick={runAgent} disabled={running || !me.trial.active}><OrbitMark size={16} spinning={running} /> {running ? "Sweeping…" : "3sixty now"}</button></div></div>
@@ -1094,7 +1098,7 @@ function Billing({ me, say, autoPlan }: { me: Me; say: (m: string) => void; auto
           <p style={{ margin: 0 }}>
             {t.paid ? `Active until ${new Date(t.paidUntil).toDateString()} (${t.daysLeft} day${t.daysLeft === 1 ? "" : "s"} left). Renew any time: new days are added to the end.`
               : t.active ? `${t.daysLeft} day${t.daysLeft === 1 ? "" : "s"} left. ${fmt(me.counts.delivered)} of ${t.target} trial roles delivered so far.`
-                : `Your agent is paused with ${fmt(me.counts.waiting)} matched roles waiting. Pick a plan to pick up where you left off.`}
+                : `3sixty is paused with ${fmt(me.counts.waiting)} matched roles waiting. Pick a plan to pick up where you left off.`}
           </p>
         </div>
         <span className="hq-chip mint"><ShieldCheck style={{ width: 13 }} /> Secure card checkout by Flutterwave</span>
@@ -1192,7 +1196,7 @@ function left(due: number, now: number) {
 }
 const STAGES = [
   { id: "submitted", label: "Received", icon: Check },
-  { id: "in_review", label: "Recruiter reviewing", icon: UserCheck },
+  { id: "in_review", label: "3sixty reviewing", icon: UserCheck },
   { id: "delivered", label: "Delivered", icon: Download },
 ] as const;
 
@@ -1243,13 +1247,13 @@ function ExpertReview({ me, say }: { me: Me; say: (m: string) => void }) {
   const done = rows.filter((r) => r.status === "delivered");
   return (
     <section className="hq-panel" style={{ borderColor: "rgba(115, 237, 175, 0.3)" }}>
-      <div className="hq-panel-head"><UserCheck style={{ width: 18, color: "var(--mint)" }} /><h2>Expert review by a real recruiter</h2>
+      <div className="hq-panel-head"><UserCheck style={{ width: 18, color: "var(--mint)" }} /><h2>Expert CV review by 3sixty</h2>
         <div className="right"><span className="hq-chip mint"><Clock style={{ width: 12 }} /> back within {hours} hours</span></div></div>
       <div className="hq-panel-body" style={{ display: "grid", gap: 18 }}>
         {open ? (
           <div style={{ display: "grid", gap: 16 }}>
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <b style={{ fontSize: 16 }}>{open.status === "submitted" ? "Your CV is in the queue" : "A recruiter is working on your CV"}</b>
+              <b style={{ fontSize: 16 }}>{open.status === "submitted" ? "Your CV is in the queue" : "3sixty is working on your CV"}</b>
               <span className={"hq-chip" + (open.due < now ? " coral" : "")}><Clock style={{ width: 12 }} />{left(open.due, now)}</span>
               {open.target_role && <span className="hq-chip">For {open.target_role} roles</span>}
             </div>
@@ -1274,7 +1278,7 @@ function ExpertReview({ me, say }: { me: Me; say: (m: string) => void }) {
         ) : (
           <form onSubmit={submit} style={{ display: "grid", gap: 14 }}>
             <p style={{ margin: 0, color: "var(--soft)", lineHeight: 1.6 }}>
-              A human recruiter restructures your CV for the roles you want: ATS-safe format, outcome-led bullets, the right keywords. Real people, real judgment, no AI rewrite.
+              3sixty’s CV experts restructure your CV for the roles you want: ATS-safe format, outcome-led bullets, the right keywords. Real people, real judgment, no AI rewrite.
             </p>
             <div className="hq-form-grid">
               <label className="hq-label">Roles you’re targeting<input className="hq-input" value={role} onChange={(e) => setRole(e.target.value)} maxLength={120} placeholder="e.g. Senior Product Designer" /></label>
@@ -1286,7 +1290,7 @@ function ExpertReview({ me, say }: { me: Me; say: (m: string) => void }) {
                 </div>
               </div>
             </div>
-            <label className="hq-label">Anything the recruiter should know? (optional)
+            <label className="hq-label">Anything 3sixty should know? (optional)
               <textarea className="hq-textarea" style={{ minHeight: 90 }} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} placeholder="Career change, a gap to explain, achievements missing from the CV, the companies you're aiming for…" />
             </label>
             <button className="hq-btn primary" style={{ justifySelf: "start" }} disabled={busy || !me.trial.active}>{busy ? <LoaderCircle className="hq-spin" /> : <Send />} Send for expert review</button>

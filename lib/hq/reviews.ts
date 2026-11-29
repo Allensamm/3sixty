@@ -75,7 +75,7 @@ export async function submitReview(db: Database, user: User, file: Intake | null
   await db`INSERT INTO hq_reviews(id,user_id,target_role,notes,cv_name,cv_mime,cv_file,submitted,due)
     VALUES(${id},${user.id},${targetRole},${notes},${cv.name},${cv.mime},decode(${cv.hex},'hex'),${now},${now + hours * hour})`;
   await activity(db, user.id, "resume", "Your CV is with our expert reviewers",
-    `A recruiter will return an ATS-optimized CV within ${hours} hours${targetRole ? ` for ${targetRole} roles` : ""}.`, "/jobs?view=resumes");
+    `3sixty will return an ATS-optimized CV within ${hours} hours${targetRole ? ` for ${targetRole} roles` : ""}.`, "/jobs?view=resumes");
   if (mailEnabled())
     for (const to of reviewerEmails())
       await sendMail({
@@ -106,7 +106,7 @@ export async function claim(db: Database, reviewer: User, id: string) {
   const rows = await db`UPDATE hq_reviews SET status='in_review',started=${Date.now()},reviewer=${reviewer.email}
     WHERE id=${id} AND status='submitted' RETURNING user_id`;
   if (!rows.length) throw new ReviewError(409, "Someone already picked this review up.");
-  await activity(db, rows[0].user_id, "resume", "A recruiter is reviewing your CV now", "We'll notify you the moment your optimized CV is ready.", "/jobs?view=resumes");
+  await activity(db, rows[0].user_id, "resume", "3sixty is working on your CV", "We'll notify you the moment your optimized CV is ready.", "/jobs?view=resumes");
 }
 
 type Files = { pdf: { name: string; mime: string; bytes: Buffer }; docx?: { name: string; bytes: Buffer } };

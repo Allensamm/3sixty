@@ -3,7 +3,7 @@ import {
   clearFailures, createSession, currentUser, destroySession, hashPassword, isAdmin,
   isCron, recordFailure, throttled, trialState, TRIAL_DAYS, verifyPassword,
 } from "@/lib/hq/auth";
-import { activity, applicationReady, apply, ensureRoles, PERFECT_PER_DAY, runAgent, runAll, TRIAL_TARGET } from "@/lib/hq/agent";
+import { activity, applicationReady, apply, ensureRoles, runAgent, runAll, TRIAL_TARGET } from "@/lib/hq/agent";
 import { aiEnabled, aiProfile, aiResume } from "@/lib/hq/ai";
 import { confirmPayment, myPayments, PaymentError, paymentQueue, paymentsEnabled, rejectPayment, requestPayment } from "@/lib/hq/payments";
 import { readable } from "@/lib/hq/cv-text";
@@ -11,6 +11,10 @@ import { intake, IntakeError, safeName } from "@/lib/hq/cv-intake";
 import { cancelReview, claim, deliver, deliverStudio, isReviewer, listReviews, queue, renderCv, REVIEW_HOURS, ReviewError, reviewFile, saveDraft, studio, submitReview, version } from "@/lib/hq/reviews";
 import { overview, recentLogins, userDetail, users } from "@/lib/hq/admin";
 import { elsewhere, searchGigs, termsFrom } from "@/lib/hq/gigs";
+import { checkCv } from "@/lib/hq/cv-check";
+import { fullPosting } from "@/lib/hq/job-posting";
+import { unzipEntry } from "@/lib/hq/cv-text";
+import { zipEntries } from "@/lib/hq/file-guard";
 import { discover, discoveryStats } from "@/lib/hq/discovery";
 import { mailEnabled } from "@/lib/hq/mail";
 import { heuristicProfile, templateResume } from "@/lib/hq/profile";
@@ -48,7 +52,7 @@ async function need(db: Database) {
 }
 function active(user: User) {
   if (!trialState(user).active)
-    throw new HttpError(402, "Your free trial has ended. Upgrade to keep your agent working.");
+    throw new HttpError(402, "Your free trial has ended. Upgrade to keep 3sixty working.");
 }
 async function profileOf(db: Database, user: User) {
   const [p] = await db`SELECT doc,cv_text FROM hq_profiles WHERE user_id=${user.id}`;
@@ -114,7 +118,7 @@ async function GETroute(req: Request, path: string[], db: Database) {
       profile: profile ? { ...profile.doc, cv_name: profile.cv_name, updated: profile.updated, ai: profile.ai } : null,
       cover: profile && profile.cover_len > 80 ? { name: profile.cover_name || "Your cover letter" } : null,
       ready: await applicationReady(db, user.id),
-      perfect_per_day: PERFECT_PER_DAY,
+      daily: trialState(user, now).paid ? trialState(user, now).limits.matchesPerDay : 10,
       counts: c,
       world: await discoveryStats(db),
       features: { ai: aiEnabled(), mail: mailEnabled(), billing: paymentsEnabled() },
@@ -244,7 +248,7 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     await db`INSERT INTO hq_users(id,email,name,pass_hash,created,trial_ends)
       VALUES(${id},${email},${name},${await hashPassword(password)},${now},${now + TRIAL_DAYS * 86_400_000})`;
     await activity(db, id, "system", `Welcome to 3sixty, ${name.split(" ")[0]}`,
-      `Your ${TRIAL_DAYS}-day trial has started. Upload your CV and your agent starts hunting across the market.`, "/jobs?view=profile");
+      `Your ${TRIAL_DAYS}-day trial has started. Upload your CV and 3sixty starts hunting across the market.`, "/jobs?view=profile");
     await createSession(db, id, "signup");
     return json({ ok: true });
   }
@@ -308,7 +312,7 @@ async function POSTroute(req: Request, path: string[], db: Database) {
       VALUES(${user.id},${cvText.slice(0, 100_000)},${name},decode(${bytes ? bytes.toString("hex") : null},'hex'),${mime},${JSON.stringify(profile)}::jsonb,${ai},${Date.now()})
       ON CONFLICT(user_id) DO UPDATE SET cv_text=EXCLUDED.cv_text,cv_name=EXCLUDED.cv_name,cv_file=EXCLUDED.cv_file,
         cv_mime=EXCLUDED.cv_mime,doc=EXCLUDED.doc,ai=EXCLUDED.ai,updated=EXCLUDED.updated`;
-    await activity(db, user.id, "agent", "Your agent read your CV",
+    await activity(db, user.id, "agent", "3sixty read your CV",
       `Hunting for ${profile.targetTitles.slice(0, 3).join(", ") || "your next role"}${profile.skills.length ? ` · ${profile.skills.length} skills on file` : ""}.`, "/jobs?view=profile");
     await ensureRoles(db);
     const result = trialState(user).active ? await runAgent(db, user, { rescore: true, maxLetters: 0 }) : null;
@@ -338,7 +342,7 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     await ensureRoles(db);
     const result = await runAgent(db, user, { maxLetters: 3 });
     if (!result.delivered && !result.applied && !result.prepared)
-      await activity(db, user.id, "scan", "Agent scanned the market", "No new roles beyond what you already have. Next sweep runs automatically.", "");
+      await activity(db, user.id, "scan", "3sixty scanned the market", "No new roles beyond what you already have. Next sweep runs automatically.", "");
     return json(result);
   }
   if (route === "settings") {
@@ -351,7 +355,7 @@ async function POSTroute(req: Request, path: string[], db: Database) {
       email_apply=${bool(v.email_apply, user.email_apply)}, digest=${bool(v.digest, user.digest)},
       name=${typeof v.name === "string" && v.name.trim() ? v.name.trim().slice(0, 80) : user.name} WHERE id=${user.id}`;
     if (autopilot && !user.autopilot)
-      await activity(db, user.id, "agent", "Autopilot is on", "Your agent will prepare tailored applications for your strongest matches every day.", "/jobs?view=agent");
+      await activity(db, user.id, "agent", "Autopilot is on", "3sixty will prepare tailored applications for your strongest matches every day.", "/jobs?view=agent");
     return json({ ok: true });
   }
   if (route === "match") {
@@ -470,6 +474,28 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     await claim(db, user, str(v.id, 64, 1));
     return json({ ok: true });
   }
+  if (route === "jobs/check") {
+    const v = await body(req);
+    const roleId = str(v.role_id, 400, 1);
+    const [role] = (await db`SELECT * FROM hq_roles WHERE id=${roleId}`) as Role[];
+    if (!role) throw new HttpError(404, "That role is no longer available");
+    const [p] = await db`SELECT doc,cv_text,cv_name,cv_mime,encode(cv_file,'base64') AS b64 FROM hq_profiles WHERE user_id=${user.id}`;
+    if (!p) throw new HttpError(409, "Upload your CV first.");
+    // Word files: look for the layouts that ATS parsers commonly drop.
+    let docx: { tables: number; textBoxes: number; headerContact: boolean; images: number } | undefined;
+    if (p.b64 && /word|docx/.test(p.cv_mime || "")) {
+      const buf = Buffer.from(p.b64, "base64");
+      const xml = unzipEntry(buf, "word/document.xml")?.toString("utf8") ?? "";
+      const entries = zipEntries(new Uint8Array(buf)) ?? [];
+      const headers = entries.filter((e) => /^word\/header\d*\.xml$/.test(e.name)).map((e) => unzipEntry(buf, e.name)?.toString("utf8") ?? "").join(" ").replace(/<[^>]+>/g, " ");
+      docx = { tables: (xml.match(/<w:tbl>/g) || []).length, textBoxes: (xml.match(/<w:txbxContent>/g) || []).length, headerContact: /@|\+?\d[\d\s().-]{7,}\d/.test(headers), images: entries.filter((e) => e.name.startsWith("word/media/")).length };
+    }
+    const posting = await fullPosting(role);
+    const result = checkCv({ text: p.cv_text, name: p.cv_name, mime: p.cv_mime || "", docx }, p.doc, posting, role.title);
+    const [prev] = await db`SELECT score,at FROM hq_cv_checks WHERE user_id=${user.id} AND role_id=${roleId} ORDER BY at DESC LIMIT 1`;
+    await db`INSERT INTO hq_cv_checks(id,user_id,role_id,at,score,result) VALUES(${crypto.randomUUID()},${user.id},${roleId},${result.at},${result.score},${JSON.stringify(result)}::jsonb)`;
+    return json({ result, previous: prev ? { score: prev.score, at: prev.at } : null });
+  }
   if (route === "cover-letter") {
     const form = await req.formData().catch(() => null);
     if (!form) throw new HttpError(400, "Send the cover letter as a file or text");
@@ -486,7 +512,7 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     const [p] = await db`UPDATE hq_profiles SET cover_letter=${text},cover_name=${text ? name : null} WHERE user_id=${user.id} RETURNING user_id`;
     if (!p) throw new HttpError(409, "Upload your CV first, then your cover letter.");
     if (text) await activity(db, user.id, "agent", "Cover letter saved: you're application-ready",
-      `From now on your agent sends only roles you match 100%, checked as hiring right now, up to ${PERFECT_PER_DAY} a day.`, "/jobs?view=matches");
+      "3sixty adapts it for every role you apply to. Your daily roles stay checked as hiring right now, with 100% fits first.", "/jobs?view=matches");
     return json({ ok: true, ready: await applicationReady(db, user.id) });
   }
   if (route === "gigs/search") {

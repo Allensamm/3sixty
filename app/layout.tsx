@@ -3,7 +3,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "3sixty · Your AI headhunter",
   description:
-    "3sixty reads your CV, scans the hiring market around the clock, matches you to the roles worth your time, has a real recruiter rework your CV within 24 hours, and applies for you.",
+    "3sixty reads your CV, scans the hiring market around the clock, matches you to the roles worth your time, has 3sixty’s experts rework your CV within 24 hours, and applies for you.",
   icons: { icon: "/favicon.svg" },
   openGraph: {
     title: "3sixty · Your AI headhunter",

@@ -38,7 +38,7 @@ export default async function Landing() {
           <Link href="/" aria-label="3sixty home" style={{ textDecoration: "none" }}><Wordmark /></Link>
           <nav>
             <a href="#how">How it works</a>
-            <a href="#recruiters">Real recruiters</a>
+            <a href="#experts">CV experts</a>
             <a href="#first-10-days">First 10 days</a>
             <a href="#pricing">Pricing</a>
             <a href="#faq">FAQ</a>
@@ -55,11 +55,11 @@ export default async function Landing() {
         <section className="hq-hero">
           <div className="hq-wrap hq-hero-grid">
             <div>
-              <span className="hq-eyebrow"><b>AI + REAL RECRUITERS</b> Your 24/7 headhunter</span>
+              <span className="hq-eyebrow"><b>AI + REAL CV EXPERTS</b> Your 24/7 headhunter</span>
               <h1><Words text="The headhunter that" /> <em><Words text="never clocks off." /></em></h1>
               <p className="lede" data-reveal="0.25">
                 3sixty scans the hiring market for you around the clock, matches the roles you’d actually win, applies on your
-                behalf, and has a real recruiter rework your CV within 24 hours. You just show up to the interviews.
+                behalf, and has 3sixty’s experts rework your CV within 24 hours. You just show up to the interviews.
               </p>
               <div className="actions" data-reveal="0.35">
                 <Link href="/signup" className="hq-btn go lg">{CTA} <ArrowRight /></Link>
@@ -74,13 +74,13 @@ export default async function Landing() {
             </div>
             <div className="hq-hero-visual">
               <Globe />
-              <div className="hq-console" aria-label="Example of the 3sixty agent at work">
-                <div className="hq-console-head"><span className="hq-dot" /> Your agent, right now<span className="hq-mono">EXAMPLE</span></div>
+              <div className="hq-console" aria-label="Example of 3sixty at work">
+                <div className="hq-console-head"><span className="hq-dot" /> 3sixty, right now<span className="hq-mono">EXAMPLE</span></div>
                 {[
                   { i: <ScanSearch />, c: "var(--mint)", t: "Market scan complete", d: "212 new roles since this morning", w: "now" },
                   { i: <Target />, c: "var(--gold)", t: "Strong match · 94%", d: "Senior Product Designer at a Series B fintech", w: "2m" },
                   { i: <Send />, c: "var(--sky)", t: "Application sent", d: "Tailored cover letter + CV to the hiring team", w: "4m" },
-                  { i: <UserCheck />, c: "var(--coral)", t: "Your reviewed CV is back", d: "ATS-optimized by a recruiter in 19 hours", w: "1h" },
+                  { i: <UserCheck />, c: "var(--coral)", t: "Your reviewed CV is back", d: "ATS-optimized by 3sixty in 19 hours", w: "1h" },
                 ].map((x, n) => (
                   <div className="hq-feed-line" key={x.t} style={{ animationDelay: 0.6 + n * 0.15 + "s" }}>
                     <span className="ico" style={{ color: x.c }}>{x.i}</span>
@@ -113,13 +113,13 @@ export default async function Landing() {
           <div className="hq-wrap">
             <div data-reveal>
               <span className="hq-kicker">The solution</span>
-              <h2 className="hq-h2">Software for the grind. Recruiters for the judgment.</h2>
+              <h2 className="hq-h2">Software for the grind. Experts for the judgment.</h2>
               <p className="hq-sub">Three things working for you at once, every day of your search.</p>
             </div>
             <div className="hq-features" data-stagger>
               <div className="hq-feature"><span className="ico"><Radar /></span><h3>The sweep</h3><p>The hiring market, scanned around the clock. You see new roles hours after they’re posted, ranked against your CV, with the reasons shown.</p></div>
-              <div className="hq-feature"><span className="ico"><Send /></span><h3>The agent</h3><p>Autopilot writes a tailored cover letter for every strong match and applies where the employer takes email. Everywhere else it’s one click. You set the bar and the daily limit.</p></div>
-              <div className="hq-feature"><span className="ico"><UserCheck /></span><h3>The recruiters</h3><p>Real people restructure your CV for the roles you want, ATS-safe and outcome-led, and send it back within 24 hours. No AI rewrite, and nothing invented.</p></div>
+              <div className="hq-feature"><span className="ico"><Send /></span><h3>Autopilot</h3><p>Autopilot writes a tailored cover letter for every strong match and applies where the employer takes email. Everywhere else it’s one click. You set the bar and the daily limit.</p></div>
+              <div className="hq-feature"><span className="ico"><UserCheck /></span><h3>The CV experts</h3><p>Real people at 3sixty restructure your CV for the roles you want, ATS-safe and outcome-led, and send it back within 24 hours. No AI rewrite, and nothing invented.</p></div>
             </div>
           </div>
         </section>
@@ -130,7 +130,7 @@ export default async function Landing() {
             <div data-reveal>
               <span className="hq-kicker">How it works</span>
               <h2 className="hq-h2">From CV to interviews in four steps.</h2>
-              <p className="hq-sub">About two minutes of your time to set up. After that, your agent works while you sleep.</p>
+              <p className="hq-sub">About two minutes of your time to set up. After that, 3sixty works while you sleep.</p>
             </div>
             <HowItWorks />
             <div style={{ marginTop: 40, display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }} data-reveal>
@@ -141,18 +141,18 @@ export default async function Landing() {
         </section>
 
         {/* The human side */}
-        <section className="hq-section alt" id="recruiters">
+        <section className="hq-section alt" id="experts">
           <div className="hq-wrap">
             <div data-reveal>
               <span className="hq-kicker">The human side</span>
-              <h2 className="hq-h2">Real recruiters, not just another chatbot.</h2>
+              <h2 className="hq-h2">Real CV experts, not just another chatbot.</h2>
               <p className="hq-sub">Software finds the roles. People who read CVs for a living make sure yours gets the call.</p>
             </div>
             <div className="hq-features hq-four" data-stagger>
               <div className="hq-feature"><span className="ico"><FileText /></span><h3>Expert CV reviews</h3><p>Your CV restructured for your target roles: format, keywords, outcome-led bullets. Back within 24 hours, or 12 on Executive.</p></div>
-              <div className="hq-feature"><span className="ico"><Target /></span><h3>Tailored for a job</h3><p>Found the one? A recruiter tailors your CV for that specific posting before you apply.</p></div>
+              <div className="hq-feature"><span className="ico"><Target /></span><h3>Tailored for a job</h3><p>Found the one? 3sixty tailors your CV for that specific posting before you apply.</p></div>
               <div className="hq-feature"><span className="ico"><IdCard /></span><h3>LinkedIn review</h3><p>Recruiters search LinkedIn first. We make sure your profile tells the same story as your CV.</p></div>
-              <div className="hq-feature"><span className="ico"><MessageSquare /></span><h3>1:1 recruiter call</h3><p>A monthly 30-minute call on Executive: strategy, salary, and prep notes for every interview you land.</p></div>
+              <div className="hq-feature"><span className="ico"><MessageSquare /></span><h3>1:1 career call</h3><p>A monthly 30-minute call on Executive: strategy, salary, and prep notes for every interview you land.</p></div>
             </div>
             <div className="hq-trust" data-reveal>
               <span className="ico"><ShieldCheck /></span>
@@ -176,7 +176,7 @@ export default async function Landing() {
             <div className="hq-timeline" data-stagger>
               <div className="hq-tl"><span className="hq-mono">MINUTE 1</span><div><b>CV checked and read</b><span>Target titles, skills and seniority set</span></div><strong>✓</strong></div>
               <div className="hq-tl"><span className="hq-mono">MINUTE 2</span><div><b>Your first roles land</b><span>Your best current matches, scored and explained</span></div><strong>15</strong></div>
-              <div className="hq-tl"><span className="hq-mono">DAY 1</span><div><b>Recruiter-reviewed CV back</b><span>One expert review included in your trial</span></div><strong>✓</strong></div>
+              <div className="hq-tl"><span className="hq-mono">DAY 1</span><div><b>Expert-reviewed CV back</b><span>One expert review included in your trial</span></div><strong>✓</strong></div>
               <div className="hq-tl"><span className="hq-mono">DAYS 2–9</span><div><b>New roles every day</b><span>Alerts the moment employers post them</span></div><strong>+85</strong></div>
               <div className="hq-tl"><span className="hq-mono">DAY 10</span><div><b>Your pipeline, built</b><span>Applications out, CV sharpened, interviews lined up</span></div><strong>100</strong></div>
             </div>
@@ -254,10 +254,10 @@ export default async function Landing() {
             <div data-reveal><span className="hq-kicker">Questions</span><h2 className="hq-h2">Straight answers.</h2></div>
             <div className="hq-faq" data-stagger>
               <details><summary>Are these real jobs?</summary><p>Yes. Every role is a live opening posted by the employer, and each one links to the original posting so you always apply in the right place. Closed roles drop out automatically.</p></details>
-              <details><summary>Does it really apply for me?</summary><p>Yes, within limits you set. When a posting accepts applications by email, your agent sends your tailored cover letter and CV, and replies come straight to you. When an employer requires their own form, everything is prepared and you submit in one click. Autopilot is off until you switch it on.</p></details>
-              <details><summary>Who works on my CV?</summary><p>A real recruiter, not an AI. You send your CV with the roles you’re targeting, and within 24 hours (12 on Executive) you get back an ATS-optimized version built from your real experience, with notes on what changed. Nothing is invented.</p></details>
+              <details><summary>Does it really apply for me?</summary><p>Yes, within limits you set. When a posting accepts applications by email, 3sixty sends your tailored cover letter and CV, and replies come straight to you. When an employer requires their own form, everything is prepared and you submit in one click. Autopilot is off until you switch it on.</p></details>
+              <details><summary>Who works on my CV?</summary><p>3sixty’s CV experts: real people, not an AI. You send your CV with the roles you’re targeting, and within 24 hours (12 on Executive) you get back an ATS-optimized version built from your real experience, with notes on what changed. Nothing is invented.</p></details>
               <details><summary>When will I see results?</summary><p>Matched roles arrive within minutes of uploading your CV, and your reviewed CV within a day. Interviews depend on your field and how many roles you act on. Most people need a few weeks of steady applications. We won’t promise you a job in a week; we’ll make sure you never miss the right openings.</p></details>
-              <details><summary>What if my field is niche?</summary><p>During the trial the agent widens to good-but-not-perfect fits, and you can add target titles, locations and skills at any time. Every role is re-scored the moment you do.</p></details>
+              <details><summary>What if my field is niche?</summary><p>During the trial 3sixty widens to good-but-not-perfect fits, and you can add target titles, locations and skills at any time. Every role is re-scored the moment you do.</p></details>
               <details><summary>Is there a free trial?</summary><p>Yes, on Hunter: 10 days free with no card, up to 100 matched roles and one expert CV review. Headhunter and Executive don’t have a trial: they start the day you pay, with everything included from day one.</p></details>
               <details><summary>How do I pay?</summary><p>By card, on Flutterwave’s secure payment page. 3sixty never sees your card details. Plans run for 30 days, and we remind you before yours ends. Renew whenever you like, and new days are added to the end.</p></details>
               <details><summary>Is my CV safe?</summary><p>Your file is checked for hidden scripts and macros on your own device before it’s uploaded, and again on our side. It’s only shared with an employer when you, or your autopilot rules, choose to apply. You can replace it any time.</p></details>
@@ -269,7 +269,7 @@ export default async function Landing() {
           <div className="hq-wrap" style={{ position: "relative" }} data-reveal>
             <span className="hq-kicker">Your next role is already posted</span>
             <h2 className="hq-h2">Let 3sixty find it tonight.</h2>
-            <p className="hq-sub" style={{ margin: "0 auto 30px" }}>Two minutes to set up. Up to 100 roles in 10 days. A recruiter on your CV.</p>
+            <p className="hq-sub" style={{ margin: "0 auto 30px" }}>Two minutes to set up. Up to 100 roles in 10 days. 3sixty on your CV.</p>
             <Link href="/signup" className="hq-btn go lg">{CTA} <ArrowRight /></Link>
             <p className="hq-micro">{MICRO}</p>
           </div>
@@ -280,9 +280,9 @@ export default async function Landing() {
         <div className="hq-wrap hq-footer-grid">
           <div>
             <Wordmark size={18} />
-            <p style={{ margin: "12px 0 0", maxWidth: 320, lineHeight: 1.6 }}>Your 24/7 headhunter: the whole job market swept for you, and real recruiters on your CV.</p>
+            <p style={{ margin: "12px 0 0", maxWidth: 320, lineHeight: 1.6 }}>Your 24/7 headhunter: the whole job market swept for you, and real experts on your CV.</p>
           </div>
-          <div><b>Product</b><a href="#how">How it works</a><a href="#recruiters">Real recruiters</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></div>
+          <div><b>Product</b><a href="#how">How it works</a><a href="#experts">CV experts</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></div>
           <div><b>Account</b><Link href="/signup">Start free</Link><Link href="/login">Log in</Link></div>
           <div><b>Trust</b><span><Sparkles style={{ width: 13, verticalAlign: -2 }} /> Nothing invented on your CV</span><span><ShieldCheck style={{ width: 13, verticalAlign: -2 }} /> Files checked before upload</span></div>
         </div>

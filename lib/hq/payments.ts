@@ -147,12 +147,12 @@ export async function renewalReminders(db: Database) {
     const tier = tierById(u.plan_tier);
     const left = Math.ceil((u.plan_until - now) / day);
     await activity(db, u.id, "system", `Your ${tier?.name ?? ""} plan ends in ${left} day${left === 1 ? "" : "s"}`,
-      "Renew from Plan & billing to keep your agent sweeping.", "/jobs?view=billing");
+      "Renew from Plan & billing to keep 3sixty sweeping.", "/jobs?view=billing");
     if (mailEnabled())
       await sendMail({
         to: u.email,
         subject: "Your 3sixty plan ends soon",
-        text: `Hi ${u.name.split(" ")[0]},\n\nYour 3sixty ${tier?.name ?? ""} plan ends on ${new Date(u.plan_until).toDateString()}. Renew from Plan & billing to keep your agent sweeping.\n\n— 3sixty`,
+        text: `Hi ${u.name.split(" ")[0]},\n\nYour 3sixty ${tier?.name ?? ""} plan ends on ${new Date(u.plan_until).toDateString()}. Renew from Plan & billing to keep 3sixty sweeping.\n\n— 3sixty`,
       }).catch(() => {});
   }
   return due.length;

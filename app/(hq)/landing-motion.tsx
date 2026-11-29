@@ -29,10 +29,10 @@ export function LandingMotion() {
 }
 
 const STEPS = [
-  { n: "01", icon: Upload, title: "Drop in your CV", text: "PDF, Word or even a photo. It’s checked for safety on your own device before it’s uploaded, then read like a recruiter would: your titles, skills, seniority and where you want to work." },
-  { n: "02", icon: RadarIcon, title: "3sixty sweeps the market", text: "Your agent scans the hiring market around the clock. New roles reach you hours after they’re posted, not weeks." },
+  { n: "01", icon: Upload, title: "Drop in your CV", text: "PDF, Word or even a photo. It’s checked for safety on your own device before it’s uploaded, then read like a hiring manager would: your titles, skills, seniority and where you want to work." },
+  { n: "02", icon: RadarIcon, title: "3sixty sweeps the market", text: "3sixty scans the hiring market around the clock. New roles reach you hours after they’re posted, not weeks." },
   { n: "03", icon: Target, title: "Only roles worth your evening", text: "Every role is scored against your CV, and you see exactly why it made the cut. Turn on autopilot and the strongest fits get a tailored application automatically." },
-  { n: "04", icon: UserCheck, title: "A real recruiter sharpens your CV", text: "Send your CV for expert review and a recruiter returns an ATS-optimized version within 24 hours, built from your real experience. Then you show up to the interviews." },
+  { n: "04", icon: UserCheck, title: "3sixty sharpens your CV", text: "Send your CV for expert review and 3sixty returns an ATS-optimized version within 24 hours, built from your real experience. Then you show up to the interviews." },
 ];
 
 function Visual({ step }: { step: number }) {
@@ -72,7 +72,7 @@ function Visual({ step }: { step: number }) {
     );
   return (
     <div className="hq-demo">
-      <div className="hq-demo-file"><UserCheck /><div><b>Expert review · back in 19h</b><span>Reviewed by a recruiter</span></div></div>
+      <div className="hq-demo-file"><UserCheck /><div><b>Expert review · back in 19h</b><span>Reviewed by 3sixty</span></div></div>
       {["Summary rebuilt around fintech impact", "8 bullets rewritten as action → result", "ATS-safe layout, keywords from your target roles"].map((t, i) => (
         <div key={t} className="hq-demo-line" style={{ animationDelay: 0.25 + i * 0.35 + "s" }}><Check />{t}</div>
       ))}

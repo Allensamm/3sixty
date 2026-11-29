@@ -315,3 +315,18 @@ ALTER TABLE hq_profiles ADD COLUMN IF NOT EXISTS cover_name text
 ALTER TABLE hq_matches ADD COLUMN IF NOT EXISTS perfect boolean NOT NULL DEFAULT false
 ;
 ALTER TABLE hq_matches ADD COLUMN IF NOT EXISTS verified bigint
+;
+
+-- CV-vs-job checks, kept so a re-check after edits can show the change in score.
+CREATE TABLE IF NOT EXISTS hq_cv_checks (
+  id text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES hq_users(id) ON DELETE CASCADE,
+  role_id text NOT NULL,
+  at bigint NOT NULL,
+  score integer NOT NULL,
+  result jsonb NOT NULL
+)
+;
+CREATE INDEX IF NOT EXISTS hq_cv_checks_user ON hq_cv_checks(user_id, role_id, at DESC)
+;
+ALTER TABLE hq_cv_checks ENABLE ROW LEVEL SECURITY
