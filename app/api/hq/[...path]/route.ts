@@ -408,7 +408,7 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     const id = crypto.randomUUID(),
       title = role ? `${role.title} · ${role.company}` : `${profile.targetTitles[0] || "Master"} CV`;
     await db`INSERT INTO hq_resumes(id,user_id,title,role_id,doc,ai,created) VALUES(${id},${user.id},${title},${roleId},${JSON.stringify(doc)}::jsonb,${ai},${Date.now()})`;
-    await activity(db, user.id, "resume", ai ? "Your headhunter-grade CV is ready" : "Your CV draft is ready", title, "/jobs?view=resumes&id=" + id);
+    await activity(db, user.id, "resume", ai ? "Your 3sixty CV is ready" : "Your CV draft is ready", title, "/jobs?view=resumes&id=" + id);
     return json({ id, doc, ai });
   }
   if (route === "service") {

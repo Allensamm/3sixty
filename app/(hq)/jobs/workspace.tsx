@@ -359,7 +359,7 @@ function Today({ me, activity, go, follow, refresh, say, running }: Common & { a
             <div className="hq-activity">
               {[
                 !me.user.autopilot && { t: "Turn on autopilot", d: "Let 3sixty prepare applications for your strongest matches daily.", v: "agent" as View, i: Bot },
-                me.counts.resumes === 0 && { t: "Get your headhunter-grade CV", d: "A rewrite that wins the six-second skim and the ATS.", v: "resumes" as View, i: Sparkles },
+                me.counts.resumes === 0 && { t: "Get your 3sixty-grade CV", d: "A rewrite that wins the six-second skim and the ATS.", v: "resumes" as View, i: Sparkles },
                 me.counts.signals === 0 && { t: "Do freelance work too?", d: "Tell 3sixty your services and it will find people asking for them.", v: "signals" as View, i: Megaphone },
                 { t: "Review today’s strongest fits", d: "Open a match to apply or tailor your CV in one click.", v: "matches" as View, i: Target },
               ].filter(Boolean).slice(0, 3).map((x) => x && (
@@ -599,7 +599,7 @@ function RoleDrawer({ id, me, close, say, go, refresh, setResumeId, onApplied }:
   const [checking, setChecking] = useState(false);
   async function tailor() {
     setBusy("cv");
-    say("Your headhunter is tailoring your CV for this role…");
+    say("3sixty is tailoring your CV for this role…");
     try {
       const out = await api<{ id: string }>("resume", { json: { role_id: id } });
       setResumeId(out.id);
@@ -765,7 +765,7 @@ function Resumes({ me, resumeId, setResumeId, say, go }: Omit<Common, "refresh">
   }, [resumeId]);
   async function master() {
     setBusy(true);
-    say("Your headhunter is rewriting your CV. This takes about a minute…");
+    say("3sixty is rewriting your CV. This takes about a minute…");
     try {
       const r = await api<{ id: string }>("resume", { json: {} });
       await loadList();
@@ -796,7 +796,7 @@ function Resumes({ me, resumeId, setResumeId, say, go }: Omit<Common, "refresh">
           {(list ?? []).map((r) => (
             <a key={r.id} href="#" className="hq-act" style={resumeId === r.id ? { background: "var(--surface-2)" } : undefined} onClick={(e) => { e.preventDefault(); setResumeId(r.id); }}>
               <span className="ico" style={{ color: "var(--coral)" }}><FileText /></span>
-              <div><b style={{ fontSize: 13.5 }}>{r.title}</b><p>{r.ai ? "Headhunter rewrite" : "Template draft"}</p></div>
+              <div><b style={{ fontSize: 13.5 }}>{r.title}</b><p>{r.ai ? "3sixty rewrite" : "Template draft"}</p></div>
               <time>{ago(r.created)}</time>
             </a>
           ))}
@@ -811,12 +811,12 @@ function Resumes({ me, resumeId, setResumeId, say, go }: Omit<Common, "refresh">
               <button className="hq-btn sm" onClick={() => window.print()}><Printer /> Print / save as PDF</button>
             </div>
             {doc.doc.coaching.length > 0 && (
-              <div className="hq-coach"><b>HEADHUNTER’S NOTES · private to you</b>{doc.doc.coaching.map((c) => <div key={c}>• {c}</div>)}</div>
+              <div className="hq-coach"><b>3SIXTY’S NOTES · private to you</b>{doc.doc.coaching.map((c) => <div key={c}>• {c}</div>)}</div>
             )}
             <Paper d={doc.doc} />
           </>
         ) : (
-          <div className="hq-panel hq-empty"><Sparkles /><h3>Your best CV is one click away</h3><p>A 25-year headhunter’s rewrite: outcome-led bullets, ATS-safe structure, nothing invented.</p></div>
+          <div className="hq-panel hq-empty"><Sparkles /><h3>Your best CV is one click away</h3><p>A rewrite built on 25 years of hiring know-how: outcome-led bullets, ATS-safe structure, nothing invented.</p></div>
         )}
       </div>
       <style>{`@media (max-width: 900px) { .hq-studio { grid-template-columns: 1fr !important; } }`}</style>
@@ -1002,7 +1002,7 @@ function ProfileView({ me, refresh, say, go }: Common) {
         <section className="hq-panel">
           <div className="hq-panel-head"><FileText style={{ width: 17, color: "var(--coral)" }} /><h2>Your CV</h2></div>
           <div className="hq-panel-body" style={{ display: "grid", gap: 14 }}>
-            <div style={{ fontSize: 14 }}><b>{me.profile.cv_name}</b><div style={{ color: "var(--muted)", fontSize: 13, marginTop: 3 }}>Read {ago(me.profile.updated)} ago · {me.profile.ai ? "by the AI headhunter" : "by the quick parser"}</div></div>
+            <div style={{ fontSize: 14 }}><b>{me.profile.cv_name}</b><div style={{ color: "var(--muted)", fontSize: 13, marginTop: 3 }}>Read {ago(me.profile.updated)} ago · {me.profile.ai ? "by 3sixty AI" : "by 3sixty"}</div></div>
             <CvUpload me={me} refresh={refresh} say={say} compact />
           </div>
         </section>
@@ -1081,7 +1081,7 @@ function Billing({ me, say, autoPlan }: { me: Me; say: (m: string) => void; auto
       setBusy("");
     }
   }
-  // Arriving from "Get Headhunter/Executive" on the landing page: go straight to checkout once.
+  // Arriving from "Get Orbit/Full 360" on the landing page: go straight to checkout once.
   const autoStarted = useRef(false);
   useEffect(() => {
     const tier = (TIERS as Tier[]).find((x) => x.id === autoPlan);

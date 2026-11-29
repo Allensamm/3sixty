@@ -25,7 +25,7 @@ export type Tier = Limits & {
 export const TIERS: Tier[] = [
   {
     id: "hunter",
-    name: "Hunter",
+    name: "Launch",
     price: 50,
     tagline: "3sixty, scanning the market for you",
     matchesPerDay: 20,
@@ -45,7 +45,7 @@ export const TIERS: Tier[] = [
   },
   {
     id: "headhunter",
-    name: "Headhunter",
+    name: "Orbit",
     price: 100,
     tagline: "3sixty in your corner, every month",
     featured: true,
@@ -55,7 +55,7 @@ export const TIERS: Tier[] = [
     reviewHours: 24,
     services: 3,
     benefits: [
-      "Everything in Hunter",
+      "Everything in Launch",
       "Up to 60 matches a day, swept with priority",
       "Autopilot: 15 tailored applications a day",
       "2 expert CV reviews a month, back within 24 hours",
@@ -66,7 +66,7 @@ export const TIERS: Tier[] = [
   },
   {
     id: "executive",
-    name: "Executive",
+    name: "Full 360",
     price: 120,
     tagline: "White-glove: unlimited reviews and a 1:1 career call",
     matchesPerDay: 1000,
@@ -75,7 +75,7 @@ export const TIERS: Tier[] = [
     reviewHours: 12,
     services: 5,
     benefits: [
-      "Everything in Headhunter",
+      "Everything in Orbit",
       "Unlimited matches, first in line on every sweep",
       "Autopilot: 25 tailored applications a day",
       "Unlimited expert CV reviews, back within 12 hours",
@@ -89,7 +89,7 @@ export const TIERS: Tier[] = [
 ];
 
 export const TRIAL: Limits & { name: string } = {
-  name: "Hunter free trial",
+  name: "Launch free trial",
   matchesPerDay: 100,
   autopilotPerDay: 5,
   reviewsPerMonth: 1,

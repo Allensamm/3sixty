@@ -149,10 +149,10 @@ export default async function Landing() {
               <p className="hq-sub">Software finds the roles. People who read CVs for a living make sure yours gets the call.</p>
             </div>
             <div className="hq-features hq-four" data-stagger>
-              <div className="hq-feature"><span className="ico"><FileText /></span><h3>Expert CV reviews</h3><p>Your CV restructured for your target roles: format, keywords, outcome-led bullets. Back within 24 hours, or 12 on Executive.</p></div>
+              <div className="hq-feature"><span className="ico"><FileText /></span><h3>Expert CV reviews</h3><p>Your CV restructured for your target roles: format, keywords, outcome-led bullets. Back within 24 hours, or 12 on Full 360.</p></div>
               <div className="hq-feature"><span className="ico"><Target /></span><h3>Tailored for a job</h3><p>Found the one? 3sixty tailors your CV for that specific posting before you apply.</p></div>
               <div className="hq-feature"><span className="ico"><IdCard /></span><h3>LinkedIn review</h3><p>Recruiters search LinkedIn first. We make sure your profile tells the same story as your CV.</p></div>
-              <div className="hq-feature"><span className="ico"><MessageSquare /></span><h3>1:1 career call</h3><p>A monthly 30-minute call on Executive: strategy, salary, and prep notes for every interview you land.</p></div>
+              <div className="hq-feature"><span className="ico"><MessageSquare /></span><h3>1:1 career call</h3><p>A monthly 30-minute call on Full 360: strategy, salary, and prep notes for every interview you land.</p></div>
             </div>
             <div className="hq-trust" data-reveal>
               <span className="ico"><ShieldCheck /></span>
@@ -213,7 +213,7 @@ export default async function Landing() {
             <div className="hq-stats hq-stats-land" data-stagger>
               <div className="hq-stat"><span><Radar /> Always scanning</span><b>24/7</b><small>new roles reach you within hours</small></div>
               <div className="hq-stat"><span><ScanSearch /> Open roles tracked</span><b>{openRoles ? <span data-count={openRoles}>{fmt(openRoles)}</span> : "40k+"}</b><small>refreshed every few hours</small></div>
-              <div className="hq-stat"><span><Clock /> Expert review turnaround</span><b>24h</b><small>12h on Executive</small></div>
+              <div className="hq-stat"><span><Clock /> Expert review turnaround</span><b>24h</b><small>12h on Full 360</small></div>
               <div className="hq-stat"><span><Zap /> Your setup time</span><b>~2 min</b><small>upload a CV and you’re live</small></div>
             </div>
           </div>
@@ -224,8 +224,8 @@ export default async function Landing() {
           <div className="hq-wrap">
             <div data-reveal>
               <span className="hq-kicker">Pricing</span>
-              <h2 className="hq-h2">Try Hunter free. Go further when you’re ready.</h2>
-              <p className="hq-sub">Hunter comes with a 10-day free trial, no card needed: up to 100 matched roles and one expert CV review. Headhunter and Executive start the day you join. Pay by card, renew month to month.</p>
+              <h2 className="hq-h2">Try Launch free. Go further when you’re ready.</h2>
+              <p className="hq-sub">Launch comes with a 10-day free trial, no card needed: up to 100 matched roles and one expert CV review. Orbit and Full 360 start the day you join. Pay by card, renew month to month.</p>
             </div>
             <div className="hq-pricing hq-pricing-3" data-stagger>
               {TIERS.map((t) => (
@@ -255,10 +255,10 @@ export default async function Landing() {
             <div className="hq-faq" data-stagger>
               <details><summary>Are these real jobs?</summary><p>Yes. Every role is a live opening posted by the employer, and each one links to the original posting so you always apply in the right place. Closed roles drop out automatically.</p></details>
               <details><summary>Does it really apply for me?</summary><p>Yes, within limits you set. When a posting accepts applications by email, 3sixty sends your tailored cover letter and CV, and replies come straight to you. When an employer requires their own form, everything is prepared and you submit in one click. Autopilot is off until you switch it on.</p></details>
-              <details><summary>Who works on my CV?</summary><p>3sixty’s CV experts: real people, not an AI. You send your CV with the roles you’re targeting, and within 24 hours (12 on Executive) you get back an ATS-optimized version built from your real experience, with notes on what changed. Nothing is invented.</p></details>
+              <details><summary>Who works on my CV?</summary><p>3sixty’s CV experts: real people, not an AI. You send your CV with the roles you’re targeting, and within 24 hours (12 on Full 360) you get back an ATS-optimized version built from your real experience, with notes on what changed. Nothing is invented.</p></details>
               <details><summary>When will I see results?</summary><p>Matched roles arrive within minutes of uploading your CV, and your reviewed CV within a day. Interviews depend on your field and how many roles you act on. Most people need a few weeks of steady applications. We won’t promise you a job in a week; we’ll make sure you never miss the right openings.</p></details>
               <details><summary>What if my field is niche?</summary><p>During the trial 3sixty widens to good-but-not-perfect fits, and you can add target titles, locations and skills at any time. Every role is re-scored the moment you do.</p></details>
-              <details><summary>Is there a free trial?</summary><p>Yes, on Hunter: 10 days free with no card, up to 100 matched roles and one expert CV review. Headhunter and Executive don’t have a trial: they start the day you pay, with everything included from day one.</p></details>
+              <details><summary>Is there a free trial?</summary><p>Yes, on Launch: 10 days free with no card, up to 100 matched roles and one expert CV review. Orbit and Full 360 don’t have a trial: they start the day you pay, with everything included from day one.</p></details>
               <details><summary>How do I pay?</summary><p>By card, on Flutterwave’s secure payment page. 3sixty never sees your card details. Plans run for 30 days, and we remind you before yours ends. Renew whenever you like, and new days are added to the end.</p></details>
               <details><summary>Is my CV safe?</summary><p>Your file is checked for hidden scripts and macros on your own device before it’s uploaded, and again on our side. It’s only shared with an employer when you, or your autopilot rules, choose to apply. You can replace it any time.</p></details>
             </div>
