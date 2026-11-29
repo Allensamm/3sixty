@@ -395,7 +395,7 @@ async function POSTroute(req: Request, path: string[], db: Database) {
   }
   if (route === "billing/pay") {
     const v = await body(req);
-    return json(await requestPayment(db, user, str(v.tier, 20, 1)));
+    return json(await requestPayment(db, user, str(v.tier, 20, 1), (process.env.APP_URL || url.origin).replace(/\/$/, "")));
   }
   if (route === "admin/payment/confirm") {
     if (!isAdmin(user)) throw new HttpError(403, "Admins only");

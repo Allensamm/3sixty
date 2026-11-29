@@ -11,5 +11,5 @@ export default async function AppPage({ searchParams }: { searchParams: Promise<
   if (!user) redirect("/login?next=/jobs");
   const q = await searchParams;
   const one = (v: string | string[] | undefined) => (typeof v === "string" ? v.slice(0, 400) : undefined);
-  return <Workspace initial={{ view: one(q.view), role: one(q.role), id: one(q.id), upgraded: !!q.upgraded }} />;
+  return <Workspace initial={{ view: one(q.view), role: one(q.role), id: one(q.id), upgraded: !!q.upgraded, payment: one(q.payment) }} />;
 }

@@ -71,12 +71,12 @@ function hue(s: string) {
 }
 const firstName = (n: string) => n.split(" ")[0] || n;
 
-export type Initial = { view?: string; role?: string; id?: string; upgraded?: boolean };
+export type Initial = { view?: string; role?: string; id?: string; upgraded?: boolean; payment?: string };
 export default function Workspace({ initial }: { initial: Initial }) {
   const [view, setView] = useState<View>(VIEWS.some((x) => x.id === initial.view) || initial.view === "queue" || initial.view === "payments" ? (initial.view as View) : "today");
   const [me, setMe] = useState<Me | null>(null);
   const [activity, setActivity] = useState<Activity[]>([]);
-  const [toast, setToast] = useState(initial.upgraded ? "You’re on Pro. Your agent is now unlimited." : "");
+  const [toast, setToast] = useState(initial.upgraded ? "Payment received. Your plan is active." : initial.payment === "cancelled" ? "Checkout cancelled. You weren’t charged." : initial.payment === "failed" ? "That payment didn’t go through. You weren’t charged: try again or use another card." : initial.payment === "pending" ? "We’re confirming your payment with Flutterwave. Your plan switches on in a moment." : "");
   const [menu, setMenu] = useState(false);
   const [openRole, setOpenRole] = useState<string | null>(initial.role ?? null);
   const [resumeId, setResumeId] = useState<string | null>(initial.id ?? null);
@@ -986,16 +986,21 @@ function AgentSettings({ me, refresh, say, runAgent, running }: Omit<Common, "go
 type Tier = { id: string; name: string; price: number; tagline: string; featured?: boolean; benefits: string[] };
 type PaymentRow = { id: string; tier: string; amount: number; reference: string; status: "pending" | "confirmed" | "rejected"; created: number; decided: number | null; note: string };
 function Billing({ me, say }: { me: Me; say: (m: string) => void }) {
-  const [pay, setPay] = useState<{ link: string; reference: string; amount: number; tier: string } | null>(null);
   const [busy, setBusy] = useState("");
   const [history, setHistory] = useState<PaymentRow[]>([]);
   const t = me.trial;
-  useEffect(() => { api<{ payments: PaymentRow[] }>("payments").then((r) => setHistory(r.payments)).catch(() => {}); }, [pay]);
-  async function choose(tier: Tier) {
+  useEffect(() => { api<{ payments: PaymentRow[] }>("payments").then((r) => setHistory(r.payments)).catch(() => {}); }, []);
+  // Every payment happens on Flutterwave's own secure page.
+  async function checkout(tier: Tier) {
     setBusy(tier.id);
-    try { setPay(await api("billing/pay", { json: { tier: tier.id } })); } catch (e) { say(e instanceof Error ? e.message : "Payments unavailable"); } finally { setBusy(""); }
+    try {
+      const r = await api<{ link: string }>("billing/pay", { json: { tier: tier.id } });
+      window.location.assign(r.link);
+    } catch (e) {
+      say(e instanceof Error ? e.message : "Payments unavailable");
+      setBusy("");
+    }
   }
-  const pending = history.filter((p) => p.status === "pending");
   return (
     <div style={{ display: "grid", gap: 22 }}>
       <div className="hq-hero-card" style={{ gridTemplateColumns: "1fr auto" }}>
@@ -1008,11 +1013,8 @@ function Billing({ me, say }: { me: Me; say: (m: string) => void }) {
                 : `Your agent is paused with ${fmt(me.counts.waiting)} matched roles waiting. Pick a plan to pick up where you left off.`}
           </p>
         </div>
-        <span className="hq-chip mint"><ShieldCheck style={{ width: 13 }} /> Pay by card via Payoneer</span>
+        <span className="hq-chip mint"><ShieldCheck style={{ width: 13 }} /> Secure card checkout by Flutterwave</span>
       </div>
-      {pending.length > 0 && (
-        <div className="hq-note">We’re confirming your payment ({pending.map((p) => `${p.reference}, $${p.amount}`).join(" · ")}). Your plan switches on as soon as it’s matched, usually within a few hours.</div>
-      )}
       <div className="hq-pricing" style={{ gridTemplateColumns: "repeat(3, 1fr)", maxWidth: "none", marginTop: 0 }}>
         {(TIERS as Tier[]).map((tier) => (
           <div key={tier.id} className={"hq-plan" + (tier.featured ? " featured" : "")} style={t.plan === tier.id ? { borderColor: "var(--mint)" } : undefined}>
@@ -1021,48 +1023,27 @@ function Billing({ me, say }: { me: Me; say: (m: string) => void }) {
               {t.plan === tier.id ? <span className="hq-chip mint">Your plan</span> : tier.featured ? <span className="hq-chip violet">Most popular</span> : null}
             </div>
             <p style={{ color: "var(--muted)", margin: 0, fontSize: 14 }}>{tier.tagline}</p>
-            <div className="price">${tier.price} <small>/ month</small></div>
+            <div className="price">${tier.price} <small>/ 30 days</small></div>
             <ul>{tier.benefits.map((b) => <li key={b}><Check />{b}</li>)}</ul>
-            <button className={"hq-btn" + (tier.featured ? " primary" : "")} onClick={() => choose(tier)} disabled={!!busy || !me.features.billing}>
-              {busy === tier.id ? <LoaderCircle className="hq-spin" /> : <CreditCard />} {t.plan === tier.id ? "Renew" : `Choose ${tier.name}`}
+            <button className={"hq-btn" + (tier.featured ? " primary" : "")} onClick={() => checkout(tier)} disabled={!!busy || !me.features.billing}>
+              {busy === tier.id ? <LoaderCircle className="hq-spin" /> : <CreditCard />} {busy === tier.id ? "Opening secure checkout…" : t.plan === tier.id ? "Renew" : `Choose ${tier.name}`}
             </button>
           </div>
         ))}
       </div>
-      {!me.features.billing && <p style={{ fontSize: 13, color: "var(--muted)", margin: 0 }}>Card payments aren’t switched on for this workspace yet.</p>}
+      <p style={{ fontSize: 13, color: "var(--muted)", margin: 0 }}>
+        {me.features.billing ? "You’ll pay on Flutterwave’s secure page: 3sixty never sees your card. Your plan switches on the moment the payment clears, and we remind you 3 days before it ends." : "Card payments aren’t switched on for this workspace yet."}
+      </p>
       {history.length > 0 && (
         <section className="hq-panel">
           <div className="hq-panel-head"><h2>Payment history</h2></div>
           {history.map((p) => (
             <div key={p.id} className="hq-act" style={{ gridTemplateColumns: "1fr auto", cursor: "default" }}>
-              <div><b>${p.amount} · {p.tier[0].toUpperCase() + p.tier.slice(1)}</b><p>Reference {p.reference} · {new Date(p.created).toDateString()}{p.note ? ` · ${p.note}` : ""}</p></div>
-              <span className={"hq-chip" + (p.status === "confirmed" ? " mint" : p.status === "rejected" ? " coral" : "")}>{p.status === "pending" ? "Confirming" : p.status}</span>
+              <div><b>${p.amount} · {p.tier[0].toUpperCase() + p.tier.slice(1)}</b><p>{new Date(p.created).toDateString()} · {p.reference}{p.note ? ` · ${p.note}` : ""}</p></div>
+              <span className={"hq-chip" + (p.status === "confirmed" ? " mint" : p.status === "rejected" ? " coral" : "")}>{p.status === "confirmed" ? "Paid" : p.status}</span>
             </div>
           ))}
         </section>
-      )}
-      {pay && (
-        <>
-          <div className="hq-drawer-veil" onClick={() => setPay(null)} />
-          <aside className="hq-drawer" role="dialog" aria-modal="true">
-            <div className="hq-drawer-head"><button className="hq-icon-btn hq-close" onClick={() => setPay(null)} aria-label="Close"><X /></button>
-              <span className="hq-kicker">Pay by card</span><h2>3sixty {pay.tier} · ${pay.amount}/month</h2></div>
-            <div className="hq-drawer-body">
-              <div className="hq-stat" style={{ borderColor: "rgba(115,237,175,.35)" }}>
-                <span>Your payment reference</span>
-                <b style={{ fontFamily: "var(--mono)", letterSpacing: ".06em" }}>{pay.reference}</b>
-                <small>Put this in the payment note so we can match it to your account.</small>
-                <button className="hq-btn sm" style={{ justifySelf: "start" }} onClick={() => { navigator.clipboard.writeText(pay.reference); say("Reference copied"); }}>Copy reference</button>
-              </div>
-              <ol style={{ margin: 0, paddingLeft: 20, color: "var(--soft)", lineHeight: 1.8 }}>
-                <li>Open the secure Payoneer payment page.</li>
-                <li>Pay <b>${pay.amount}</b> by card and paste <b>{pay.reference}</b> in the note.</li>
-                <li>We confirm it and switch your plan on (usually within a few hours). You’ll get a notification.</li>
-              </ol>
-              <a className="hq-btn primary lg" href={pay.link} target="_blank" rel="noreferrer noopener">Pay ${pay.amount} with Payoneer <ExternalLink /></a>
-            </div>
-          </aside>
-        </>
       )}
     </div>
   );
@@ -1085,7 +1066,7 @@ function PaymentsAdmin({ say, refresh }: { say: (m: string) => void; refresh: ()
   const open = rows.filter((r) => r.status === "pending");
   return (
     <div style={{ display: "grid", gap: 18 }}>
-      <div className="hq-note">Check your Payoneer account for a payment with the reference shown, then confirm it here to switch the customer’s plan on for 30 days.</div>
+      <div className="hq-note">Card payments confirm automatically through Flutterwave. A payment only waits here if the customer left checkout or the webhook hasn’t arrived yet: check it in your Flutterwave dashboard (Transactions, search the reference) before confirming it by hand.</div>
       <section className="hq-panel">
         <div className="hq-panel-head"><h2>Waiting for confirmation</h2></div>
         {open.length ? open.map((p) => (

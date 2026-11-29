@@ -543,3 +543,8 @@
   .hq-proof { flex-direction: column; width: 100%; }
   .hq-proof div { border-right: 0; border-bottom: 1px solid var(--line); }
 }
+
+/* Text-style button (secondary payment option) */
+.hq-link { background: none; border: 0; padding: 0; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; justify-self: center; }
+.hq-link:hover { color: var(--mint); }
+.hq-link:disabled { opacity: .5; cursor: default; }

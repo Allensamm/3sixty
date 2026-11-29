@@ -9,7 +9,7 @@
 - **Alerts**: keeps an activity feed, a notification bell and optional desktop notifications for new matches, strong matches, applications and CVs.
 - **Signals**: freelancers list the services they offer, and the agent watches public Hacker News and Mastodon posts for people asking for those services.
 
-**Trial**: 10 days with a delivery schedule of up to 100 roles: 15 on day one, then spread evenly to 100. If the user's niche is thin, the agent widens to good-but-not-perfect fits. **Pro** removes the cap (Stripe Checkout and the customer portal).
+**Trial**: 10 days with a delivery schedule of up to 100 roles: 15 on day one, then spread evenly to 100. If the user's niche is thin, the agent widens to good-but-not-perfect fits. **Paid plans** (Hunter $50, Headhunter $100, Executive $120 per 30 days) are paid by card on Flutterwave's hosted checkout and switch on automatically once Flutterwave confirms the payment.
 
 The job-seeker app is **/jobs** (old link: /app). The original freelance-leads desk lives at **/gigs** (old link: /desk). /gigs is restricted to emails in `ADMIN_EMAILS`, and its APIs, including the Go functions, require an admin session or `CRON_SECRET`.
 
@@ -29,7 +29,7 @@ The job-seeker app is **/jobs** (old link: /app). The original freelance-leads d
 | `lib/hq/agent.ts` | Matching, trial-paced delivery, autopilot, cron entry point |
 | `lib/hq/ai.ts` | Claude: CV reading, CV rewriting, cover letters |
 | `lib/hq/profile.ts`, `cv-text.ts` | Fallback parser and templates. PDF, DOCX and TXT extraction |
-| `lib/hq/signals.ts`, `billing.ts`, `mail.ts` | Service signals, Stripe, Resend |
+| `lib/hq/signals.ts`, `payments.ts`, `mail.ts` | Service signals, Flutterwave card payments, Resend |
 | `db/postgres.ts` | Supabase connection (postgres.js) |
 | `db/postgres.sql`, `db/hq.sql` | Schema: the desk tables, then the SaaS tables (RLS enabled on every table) |
 
