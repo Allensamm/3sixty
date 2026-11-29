@@ -113,6 +113,10 @@ func Outreach(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Use Search", 405)
 		return
 	}
+	if !Authorized(r) {
+		http.Error(w, "Unauthorized", 401)
+		return
+	}
 	if r.URL.Query().Get("cv") == "1" {
 		db, e := database(r.Context())
 		if e != nil {

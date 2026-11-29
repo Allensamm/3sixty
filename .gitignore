@@ -28,6 +28,7 @@ yarn-error.log*
 
 # Local environment and keys
 .env*
+!.env.example
 .dev.vars*
 *.pem
 
@@ -44,3 +45,6 @@ yarn-error.log*
 # OS metadata
 .DS_Store
 .vercel
+
+# Copied from node_modules by scripts/copy-pdf-worker.mjs
+/public/pdf.worker.min.mjs

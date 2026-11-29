@@ -1,25 +1,44 @@
 # 3sixty
 
-3sixty is a private scouting dashboard for website and design work. The Next.js application, scanner and search API run on Vercel. The production database is a dedicated Neon PostgreSQL resource connected to the project. Vercel Authentication protects the dashboard and API on every deployment.
+3sixty is an AI headhunter, sold as a SaaS. A user uploads a CV and their agent:
 
-## Using the feed
+- **Hunts**: scans 517 verified company career boards (Greenhouse, Lever, Ashby, Workable, SmartRecruiters) plus the Remotive, Remote OK, Arbeitnow and Jobicy feeds. That is over 40,000 open roles, refreshed every six hours.
+- **Matches**: scores each role against the CV on title, skills, location or remote fit, seniority and recency, and shows the reasons. Openings posted once per city are collapsed to one match.
+- **Writes**: rewrites the CV and drafts cover letters with a "25-year headhunter" prompt (Claude), tailored to a specific role when asked. It never invents facts. Missing figures become placeholders, and the user gets coaching notes on what to fill in.
+- **Applies**: autopilot prepares applications for matches above a score threshold, up to a daily cap. When a posting lists an application email and the user has opted in, the agent emails the cover letter and CV, with replies going to the user. Otherwise the user submits on the employer's page in one click.
+- **Alerts**: keeps an activity feed, a notification bell and optional desktop notifications for new matches, strong matches, applications and CVs.
+- **Signals**: freelancers list the services they offer, and the agent watches public Hacker News and Mastodon posts for people asking for those services.
 
-Filter listings by region, specialty or source. Opening a job or following its application, source or contact link moves it from the feed into Job history. Job history retains its title and source link after the listing expires. Bookmarks are managed separately. Use the apply or bid link to respond on the original platform. Listings that publish a recruiting contact also show an email, message or call action.
+**Trial**: 10 days with a delivery schedule of up to 100 roles: 15 on day one, then spread evenly to 100. If the user's niche is thin, the agent widens to good-but-not-perfect fits. **Pro** removes the cap (Stripe Checkout and the customer portal).
 
-## Public lead scout
+The job-seeker app is **/jobs** (old link: /app). The original freelance-leads desk lives at **/gigs** (old link: /desk). /gigs is restricted to emails in `ADMIN_EMAILS`, and its APIs, including the Go functions, require an admin session or `CRON_SECRET`.
 
-Open **Lead scout** to see first-person business launches and requests for website help. Each referral includes a quotation, the original public post, and a suggested next step. Bluesky streams while this view is open. The Go collector also resumes the public stream from a saved checkpoint and checks Hacker News search and selected Mastodon hashtags. The dashboard runs a check every minute while open. GitHub Actions runs the collector in the background alongside the directory scan.
+## Map
 
-The advisor checks Vercel’s published prices before requesting the free Nemotron model. If the model is unavailable, explicit matches get a source-based suggestion. Desktop alerts are opt-in and require the Lead scout view to be open. Recent posts remain in the lead feed for 14 days.
+| Path | What |
+| --- | --- |
+| `app/(hq)/page.tsx` | Landing page |
+| `app/(hq)/login`, `signup` | Auth (scrypt passwords, hashed session tokens, login throttling) |
+| `app/(hq)/jobs/workspace.tsx` | The job-seeker app: Today, Matches, Applications, CV studio (expert review), Signals, Profile, Agent, Billing, Review queue |
+| `app/(hq)/jobs/cv-local.ts`, `lib/hq/file-guard.ts`, `lib/hq/cv-intake.ts` | CV safety checks: in the browser before upload, then again on the server |
+| `lib/hq/reviews.ts` | Human expert CV reviews (24-hour turnaround) and the reviewer queue |
+| `app/(hq)/brand.tsx` | Orbit mark, radar, motion helpers (GSAP) |
+| `app/api/hq/[...path]/route.ts` | SaaS API |
+| `lib/hq/discovery.ts` + `companies.json` | Career-board scanner and the verified board registry |
+| `lib/hq/match.ts` | Role scoring |
+| `lib/hq/agent.ts` | Matching, trial-paced delivery, autopilot, cron entry point |
+| `lib/hq/ai.ts` | Claude: CV reading, CV rewriting, cover letters |
+| `lib/hq/profile.ts`, `cv-text.ts` | Fallback parser and templates. PDF, DOCX and TXT extraction |
+| `lib/hq/signals.ts`, `billing.ts`, `mail.ts` | Service signals, Stripe, Resend |
+| `db/postgres.ts` | Supabase connection (postgres.js) |
+| `db/postgres.sql`, `db/hq.sql` | Schema: the desk tables, then the SaaS tables (RLS enabled on every table) |
 
-## Development
+## Setup
 
-Install dependencies with `npm ci`. Supply `DATABASE_URL` for a development PostgreSQL database on Neon. Run `npm run db:migrate` to initialize its schema, then `npm run dev`. To run the Go collector and Next.js dashboard together locally, install Go 1.26 and use `vercel dev` from the project root. Run `npm run build` and `npm start` to test the production build.
+1. **Supabase**: create a project. Copy `.env.example` to `.env.local` and fill in `DATABASE_URL` (transaction pooler, port 6543) and `DIRECT_URL` (session pooler or direct, port 5432).
+2. `npm ci`, then `npm run db:migrate`, then `npm run dev`.
+3. Set the same variables in Vercel. At minimum you need `DATABASE_URL`, `CRON_SECRET` and `ADMIN_EMAILS`. Add `ANTHROPIC_API_KEY` for the AI writer, `RESEND_API_KEY` and `MAIL_FROM` for email applications, and the `STRIPE_*` keys for billing.
+4. **Turn off Vercel Authentication** for production, so the public landing page and sign-up are reachable. /gigs stays protected by the admin check. Optional: `REVIEWER_EMAILS` for CV reviewers who shouldn't see /gigs.
+5. Add the repository secret `THREESIXTY_CRON_SECRET` (same value as `CRON_SECRET`). The GitHub Action runs every 15 minutes, and Vercel Cron also runs a daily sweep from `vercel.json`.
 
-## Production
-
-Push to `main` to deploy the linked Vercel project. Apply schema changes to the production database before deploying the code that reads them. Configure the project with the Next.js framework preset and Vercel Authentication on all deployments. The storage connection stays in the server environment.
-
-GitHub Actions calls the Vercel scanner at minutes 07, 22, 37 and 52 of every UTC hour. It also supports manual dispatch. The workflow sends the encrypted repository secret `THREESIXTY_VERCEL_AUTOMATION` in Vercel's automation header and verifies the resulting scan record. GitHub can delay scheduled runs.
-
-`lib/scout/sources.ts` defines the API adapters, paging and refresh intervals. `lib/scout/model.ts` handles matching. `lib/scout/service.ts` handles ingestion, duplicate grouping, search and bookmarks. The source directory and scan history report refresh windows and provider failures.
+On a fresh database, the first CV upload triggers a scan of the boards (about 30 seconds), so the first matches arrive immediately.

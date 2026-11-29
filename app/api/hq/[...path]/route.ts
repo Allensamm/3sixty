@@ -1,0 +1,446 @@
+import { getDatabase, type Database } from "@/db/postgres";
+import {
+  clearFailures, createSession, currentUser, destroySession, hashPassword, isAdmin,
+  isCron, recordFailure, throttled, trialState, TRIAL_DAYS, verifyPassword,
+} from "@/lib/hq/auth";
+import { activity, apply, ensureRoles, runAgent, runAll, TRIAL_TARGET } from "@/lib/hq/agent";
+import { aiEnabled, aiProfile, aiResume } from "@/lib/hq/ai";
+import { billingEnabled, checkoutUrl, handleStripeEvent, PRICE_LABEL, portalUrl, verifyStripe } from "@/lib/hq/billing";
+import { readable } from "@/lib/hq/cv-text";
+import { intake, IntakeError, safeName } from "@/lib/hq/cv-intake";
+import { cancelReview, claim, deliver, isReviewer, listReviews, queue, REVIEW_HOURS, ReviewError, reviewFile, submitReview } from "@/lib/hq/reviews";
+import { discover, discoveryStats } from "@/lib/hq/discovery";
+import { mailEnabled } from "@/lib/hq/mail";
+import { heuristicProfile, templateResume } from "@/lib/hq/profile";
+import { scanSignals } from "@/lib/hq/signals";
+import type { Profile, Role, User } from "@/lib/hq/types";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+export const maxDuration = 300;
+
+class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+const json = (value: unknown, status = 200) =>
+  Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
+const body = async (req: Request) => {
+  const v = await req.json().catch(() => null);
+  if (!v || typeof v !== "object") throw new HttpError(400, "Invalid request");
+  return v as Record<string, unknown>;
+};
+const str = (v: unknown, max: number, min = 0) => {
+  if (typeof v !== "string") throw new HttpError(400, "Invalid request");
+  const s = v.trim();
+  if (s.length < min || s.length > max) throw new HttpError(400, "Invalid request");
+  return s;
+};
+const emailRe = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,24}$/i;
+
+async function need(db: Database) {
+  const user = await currentUser(db);
+  if (!user) throw new HttpError(401, "Please sign in");
+  return user;
+}
+function active(user: User) {
+  if (!trialState(user).active)
+    throw new HttpError(402, "Your free trial has ended. Upgrade to keep your agent working.");
+}
+async function profileOf(db: Database, user: User) {
+  const [p] = await db`SELECT doc,cv_text FROM hq_profiles WHERE user_id=${user.id}`;
+  if (!p) throw new HttpError(409, "Upload your CV first");
+  return { profile: p.doc as Profile, cv: p.cv_text as string };
+}
+async function roleById(db: Database, id: string) {
+  const [r] = await db`SELECT * FROM hq_roles WHERE id=${id}`;
+  if (!r) throw new HttpError(404, "That role is no longer listed");
+  return r as Role;
+}
+
+// Stored files are always downloaded, never rendered, and can't run as a page.
+function download(bytes: Buffer, name: string, mime: string) {
+  return new Response(new Uint8Array(bytes), {
+    headers: {
+      "Content-Type": mime || "application/octet-stream",
+      "Content-Disposition": `attachment; filename="${safeName(name)}"`,
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "sandbox; default-src 'none'",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+// ── Read endpoints ────────────────────────────────────────────────────────────
+async function GETroute(req: Request, path: string[], db: Database) {
+  const url = new URL(req.url),
+    route = path.join("/");
+  if (route === "cron") {
+    if (!isCron(req)) throw new HttpError(401, "Unauthorized");
+    const result = await runAll(db);
+    const signals = await scanSignals(db);
+    return json({ ...result, signals });
+  }
+  if (route === "public-stats") return json(await discoveryStats(db));
+
+  const user = await need(db);
+  const now = Date.now();
+  if (route === "me") {
+    const [profile] = await db`SELECT doc,cv_name,updated,ai FROM hq_profiles WHERE user_id=${user.id}`;
+    const [c] = await db`SELECT
+      (SELECT COUNT(*) FROM hq_matches WHERE user_id=${user.id} AND delivered IS NOT NULL) AS delivered,
+      (SELECT COUNT(*) FROM hq_matches WHERE user_id=${user.id} AND delivered IS NULL) AS waiting,
+      (SELECT COUNT(*) FROM hq_matches WHERE user_id=${user.id} AND delivered>${now - 86_400_000}) AS today,
+      (SELECT COUNT(*) FROM hq_matches WHERE user_id=${user.id} AND delivered IS NOT NULL AND score>=85) AS strong,
+      (SELECT COUNT(*) FROM hq_applications WHERE user_id=${user.id}) AS applications,
+      (SELECT COUNT(*) FROM hq_applications WHERE user_id=${user.id} AND status IN ('interview','offer')) AS interviews,
+      (SELECT COUNT(*) FROM hq_activity WHERE user_id=${user.id} AND NOT read) AS unread,
+      (SELECT COUNT(*) FROM hq_signals WHERE user_id=${user.id} AND status='new') AS signals,
+      (SELECT COUNT(*) FROM hq_resumes WHERE user_id=${user.id}) AS resumes,
+      (SELECT COUNT(*) FROM hq_reviews WHERE user_id=${user.id} AND status IN ('submitted','in_review')) AS reviews_open,
+      (SELECT COUNT(*) FROM hq_reviews WHERE ${isReviewer(user)} AND status IN ('submitted','in_review')) AS queue`;
+    return json({
+      user: {
+        id: user.id, name: user.name, email: user.email, plan: user.plan, autopilot: user.autopilot,
+        autopilot_min: user.autopilot_min, daily_cap: user.daily_cap, email_apply: user.email_apply,
+        digest: user.digest, agent_run: user.agent_run, admin: isAdmin(user), reviewer: isReviewer(user),
+      },
+      trial: { ...trialState(user, now), target: TRIAL_TARGET, days: TRIAL_DAYS, ends: user.trial_ends },
+      profile: profile ? { ...profile.doc, cv_name: profile.cv_name, updated: profile.updated, ai: profile.ai } : null,
+      counts: c,
+      world: await discoveryStats(db),
+      features: { ai: aiEnabled(), mail: mailEnabled(), billing: billingEnabled(), price: PRICE_LABEL },
+    });
+  }
+  if (route === "matches") {
+    const view = url.searchParams.get("view") || "new";
+    const page = Math.max(0, Math.min(500, Number(url.searchParams.get("page")) || 0));
+    const q = (url.searchParams.get("q") || "").slice(0, 100);
+    const remote = url.searchParams.get("remote") === "1";
+    const status = view === "saved" ? "saved" : view === "applied" ? "applied" : view === "dismissed" ? "dismissed" : "new";
+    const rows = await db`SELECT r.*,m.score,m.reasons,m.delivered,m.status,a.status AS application
+      FROM hq_matches m JOIN hq_roles r ON r.id=m.role_id
+      LEFT JOIN hq_applications a ON a.user_id=m.user_id AND a.role_id=m.role_id
+      WHERE m.user_id=${user.id} AND m.delivered IS NOT NULL AND m.status=${status}
+        AND (${q}='' OR strpos(lower(r.title||' '||r.company||' '||r.location),lower(${q}))>0)
+        AND (NOT ${remote} OR r.remote)
+      ORDER BY m.delivered DESC, m.score DESC, r.id LIMIT 24 OFFSET ${page * 24}`;
+    return json({ matches: rows, page, more: rows.length === 24 });
+  }
+  if (route === "role") {
+    const id = url.searchParams.get("id") || "";
+    const [r] = await db`SELECT r.*,m.score,m.reasons,m.delivered,m.status FROM hq_roles r
+      JOIN hq_matches m ON m.role_id=r.id AND m.user_id=${user.id} WHERE r.id=${id}`;
+    if (!r) throw new HttpError(404, "Role not found");
+    return json(r);
+  }
+  if (route === "activity") {
+    const rows = await db`SELECT id,kind,title,body,link,created,read FROM hq_activity
+      WHERE user_id=${user.id} ORDER BY created DESC LIMIT 60`;
+    return json({ activity: rows });
+  }
+  if (route === "applications")
+    return json({ applications: await db`SELECT * FROM hq_applications WHERE user_id=${user.id} ORDER BY updated DESC LIMIT 300` });
+  if (route === "resumes")
+    return json({ resumes: await db`SELECT id,title,role_id,ai,created FROM hq_resumes WHERE user_id=${user.id} ORDER BY created DESC LIMIT 50` });
+  if (route === "resume") {
+    const [r] = await db`SELECT * FROM hq_resumes WHERE id=${url.searchParams.get("id") || ""} AND user_id=${user.id}`;
+    if (!r) throw new HttpError(404, "Resume not found");
+    return json(r);
+  }
+  if (route === "signals") {
+    const [services, signals] = await Promise.all([
+      db`SELECT id,label,keywords,checked FROM hq_services WHERE user_id=${user.id} ORDER BY created`,
+      db`SELECT * FROM hq_signals WHERE user_id=${user.id} AND status<>'dismissed' ORDER BY posted DESC LIMIT 100`,
+    ]);
+    return json({ services, signals });
+  }
+  if (route === "cv") {
+    const [f] = await db`SELECT encode(cv_file,'base64') AS b64,cv_mime,cv_name FROM hq_profiles WHERE user_id=${user.id}`;
+    if (!f?.b64) throw new HttpError(404, "No CV file stored");
+    return download(Buffer.from(f.b64, "base64"), f.cv_name, f.cv_mime);
+  }
+  if (route === "reviews") return json({ reviews: await listReviews(db, user), hours: REVIEW_HOURS });
+  if (route === "review/file") {
+    const which = url.searchParams.get("which") === "result" ? "result" : "cv";
+    const f = await reviewFile(db, user, url.searchParams.get("id") || "", which);
+    return download(f.bytes, f.name, f.mime);
+  }
+  if (route === "admin/reviews") {
+    if (!isReviewer(user)) throw new HttpError(403, "Reviewers only");
+    return json({ reviews: await queue(db) });
+  }
+  throw new HttpError(404, "Unknown endpoint");
+}
+
+// ── Write endpoints ───────────────────────────────────────────────────────────
+async function POSTroute(req: Request, path: string[], db: Database) {
+  const route = path.join("/"),
+    url = new URL(req.url);
+  if (route === "stripe/webhook") {
+    const raw = await req.text();
+    if (!verifyStripe(raw, req.headers.get("stripe-signature"))) throw new HttpError(400, "Bad signature");
+    await handleStripeEvent(db, JSON.parse(raw));
+    return json({ received: true });
+  }
+  if (route === "cron") return GETroute(req, path, db);
+  const origin = req.headers.get("origin");
+  if (origin && origin !== url.origin) throw new HttpError(403, "Cross-origin request rejected");
+  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim().slice(0, 64);
+
+  if (route === "auth/signup") {
+    const v = await body(req);
+    const name = str(v.name, 80, 1),
+      email = str(v.email, 254).toLowerCase(),
+      password = str(v.password, 200, 8);
+    if (!emailRe.test(email)) throw new HttpError(400, "Enter a valid email address");
+    const [exists] = await db`SELECT 1 FROM hq_users WHERE email=${email}`;
+    if (exists) throw new HttpError(409, "An account with this email already exists. Sign in instead.");
+    const id = crypto.randomUUID(),
+      now = Date.now();
+    await db`INSERT INTO hq_users(id,email,name,pass_hash,created,trial_ends)
+      VALUES(${id},${email},${name},${await hashPassword(password)},${now},${now + TRIAL_DAYS * 86_400_000})`;
+    await activity(db, id, "system", `Welcome to 3sixty, ${name.split(" ")[0]}`,
+      `Your ${TRIAL_DAYS}-day trial has started. Upload your CV and your agent starts hunting across every career page we track.`, "/jobs?view=profile");
+    await createSession(db, id);
+    return json({ ok: true });
+  }
+  if (route === "auth/login") {
+    const v = await body(req);
+    const email = str(v.email, 254).toLowerCase(),
+      password = str(v.password, 200, 1);
+    const key = email + "|" + ip;
+    if (await throttled(db, key)) throw new HttpError(429, "Too many attempts. Try again in 15 minutes.");
+    const [u] = await db`SELECT id,pass_hash FROM hq_users WHERE email=${email}`;
+    if (!u || !(await verifyPassword(password, u.pass_hash))) {
+      await recordFailure(db, key);
+      throw new HttpError(401, "That email and password don't match.");
+    }
+    await clearFailures(db, key);
+    await createSession(db, u.id);
+    return json({ ok: true });
+  }
+  if (route === "auth/logout") {
+    await destroySession(db);
+    return json({ ok: true });
+  }
+
+  const user = await need(db);
+  if (route === "cv") {
+    const form = await req.formData().catch(() => null);
+    if (!form) throw new HttpError(400, "Send the CV as a file or pasted text");
+    const file = form.get("file"),
+      field = (k: string) => (typeof form.get(k) === "string" ? String(form.get(k)).trim() : "");
+    let text = field("text"),
+      name = "Pasted CV.txt",
+      mime = "text/plain",
+      bytes: Buffer | null = null,
+      kind = "text",
+      image = false;
+    if (file instanceof File && file.size) {
+      const got = await intake(file, field("clientText"));
+      ({ bytes, name, mime, kind, image, text } = got);
+    } else if (text.length > 100_000) throw new HttpError(413, "That's longer than any CV. Paste just the CV text.");
+    const pdf = kind === "pdf" && bytes ? bytes.toString("base64") : undefined;
+    const img = image && bytes ? { data: bytes.toString("base64"), mime: mime as "image/jpeg" | "image/png" | "image/webp" } : undefined;
+    if (!readable(text) && !((pdf || img) && aiEnabled()))
+      throw new HttpError(422, image
+        ? "Image CVs can be sent for expert review. For instant matching, upload a PDF or Word file, or paste your CV as text."
+        : "We couldn't read enough text from that file. Try another format, or paste your CV as text.");
+    let profile: Profile,
+      ai = false;
+    if (aiEnabled()) {
+      try {
+        profile = await aiProfile({ text: readable(text) ? text.slice(0, 60_000) : undefined, pdfBase64: readable(text) ? undefined : pdf, image: readable(text) ? undefined : img });
+        ai = true;
+      } catch (e) {
+        console.warn("AI profile failed, using heuristics", e instanceof Error ? e.message : e);
+        if (!readable(text)) throw new HttpError(422, "We couldn't read that file. Try another format, or paste your CV as text.");
+        profile = heuristicProfile(text);
+      }
+    } else profile = heuristicProfile(text);
+    if (!profile.targetTitles.length && profile.headline) profile.targetTitles = [profile.headline];
+    const cvText = readable(text) ? text : [profile.summary, ...profile.experience.map((e) => `${e.title} — ${e.company} (${e.start}–${e.end})\n${e.bullets.join("\n")}`)].join("\n\n");
+    await db`INSERT INTO hq_profiles(user_id,cv_text,cv_name,cv_file,cv_mime,doc,ai,updated)
+      VALUES(${user.id},${cvText.slice(0, 100_000)},${name},decode(${bytes ? bytes.toString("hex") : null},'hex'),${mime},${JSON.stringify(profile)}::jsonb,${ai},${Date.now()})
+      ON CONFLICT(user_id) DO UPDATE SET cv_text=EXCLUDED.cv_text,cv_name=EXCLUDED.cv_name,cv_file=EXCLUDED.cv_file,
+        cv_mime=EXCLUDED.cv_mime,doc=EXCLUDED.doc,ai=EXCLUDED.ai,updated=EXCLUDED.updated`;
+    await activity(db, user.id, "agent", "Your agent read your CV",
+      `Hunting for ${profile.targetTitles.slice(0, 3).join(", ") || "your next role"}${profile.skills.length ? ` · ${profile.skills.length} skills on file` : ""}.`, "/jobs?view=profile");
+    await ensureRoles(db);
+    const result = trialState(user).active ? await runAgent(db, user, { rescore: true, maxLetters: 0 }) : null;
+    return json({ profile, ai, result });
+  }
+  if (route === "profile") {
+    const v = await body(req);
+    const { profile } = await profileOf(db, user);
+    const list = (x: unknown, n: number) =>
+      Array.isArray(x) ? x.filter((s): s is string => typeof s === "string").map((s) => s.trim().slice(0, 80)).filter(Boolean).slice(0, n) : undefined;
+    const next: Profile = {
+      ...profile,
+      targetTitles: list(v.targetTitles, 8) ?? profile.targetTitles,
+      skills: list(v.skills, 40) ?? profile.skills,
+      locations: list(v.locations, 8) ?? profile.locations,
+      workMode: ["remote", "hybrid", "onsite", "any"].includes(v.workMode as string) ? (v.workMode as Profile["workMode"]) : profile.workMode,
+      seniority: ["entry", "mid", "senior", "lead", "executive"].includes(v.seniority as string) ? (v.seniority as Profile["seniority"]) : profile.seniority,
+    };
+    await db`UPDATE hq_profiles SET doc=${JSON.stringify(next)}::jsonb,updated=${Date.now()} WHERE user_id=${user.id}`;
+    // Re-score everything against the new preferences, then clear out matches that no longer fit.
+    await db`DELETE FROM hq_matches WHERE user_id=${user.id} AND delivered IS NULL`;
+    const result = trialState(user).active ? await runAgent(db, user, { rescore: true, maxLetters: 0 }) : null;
+    return json({ profile: next, result });
+  }
+  if (route === "agent/run") {
+    active(user);
+    await ensureRoles(db);
+    const result = await runAgent(db, user, { maxLetters: 3 });
+    if (!result.delivered && !result.applied && !result.prepared)
+      await activity(db, user.id, "scan", "Agent checked every tracked career page", "No new roles beyond what you already have. Next sweep runs automatically.", "");
+    return json(result);
+  }
+  if (route === "settings") {
+    const v = await body(req);
+    const bool = (x: unknown, d: boolean) => (typeof x === "boolean" ? x : d);
+    const int = (x: unknown, d: number, lo: number, hi: number) => (Number.isInteger(x) ? Math.min(hi, Math.max(lo, x as number)) : d);
+    const autopilot = bool(v.autopilot, user.autopilot);
+    await db`UPDATE hq_users SET autopilot=${autopilot},
+      autopilot_min=${int(v.autopilot_min, user.autopilot_min, 60, 98)}, daily_cap=${int(v.daily_cap, user.daily_cap, 1, 25)},
+      email_apply=${bool(v.email_apply, user.email_apply)}, digest=${bool(v.digest, user.digest)},
+      name=${typeof v.name === "string" && v.name.trim() ? v.name.trim().slice(0, 80) : user.name} WHERE id=${user.id}`;
+    if (autopilot && !user.autopilot)
+      await activity(db, user.id, "agent", "Autopilot is on", "Your agent will prepare tailored applications for your strongest matches every day.", "/jobs?view=agent");
+    return json({ ok: true });
+  }
+  if (route === "match") {
+    const v = await body(req);
+    const status = str(v.status, 20);
+    if (!["new", "saved", "dismissed"].includes(status)) throw new HttpError(400, "Invalid status");
+    await db`UPDATE hq_matches SET status=${status} WHERE user_id=${user.id} AND role_id=${str(v.role_id, 400, 1)}`;
+    return json({ ok: true });
+  }
+  if (route === "apply") {
+    active(user);
+    const v = await body(req);
+    const role = await roleById(db, str(v.role_id, 400, 1));
+    const { profile, cv } = await profileOf(db, user);
+    return json(await apply(db, user, profile, cv, role, false));
+  }
+  if (route === "application") {
+    const v = await body(req);
+    const status = str(v.status, 20);
+    if (!["prepared", "sent", "submitted", "interview", "offer", "rejected"].includes(status)) throw new HttpError(400, "Invalid status");
+    const [a] = await db`UPDATE hq_applications SET status=${status},updated=${Date.now()} WHERE id=${str(v.id, 64, 1)} AND user_id=${user.id} RETURNING title,company`;
+    if (a && status === "interview") await activity(db, user.id, "system", `Interview stage · ${a.company}`, `Nice work. Generate a tailored CV for ${a.title} to prep from.`, "/jobs?view=resumes");
+    if (a && status === "offer") await activity(db, user.id, "system", `Offer from ${a.company} 🎉`, `Congratulations on the ${a.title} offer.`, "/jobs?view=applications");
+    return json({ ok: true });
+  }
+  if (route === "resume") {
+    active(user);
+    const v = await body(req);
+    const roleId = typeof v.role_id === "string" && v.role_id ? v.role_id : null;
+    const role = roleId ? await roleById(db, roleId) : null;
+    const { profile, cv } = await profileOf(db, user);
+    let doc, ai = false;
+    if (aiEnabled())
+      try {
+        doc = await aiResume(profile, cv, role);
+        ai = true;
+      } catch (e) {
+        console.warn("AI resume failed", e instanceof Error ? e.message : e);
+      }
+    doc ??= templateResume(profile, role);
+    const id = crypto.randomUUID(),
+      title = role ? `${role.title} · ${role.company}` : `${profile.targetTitles[0] || "Master"} CV`;
+    await db`INSERT INTO hq_resumes(id,user_id,title,role_id,doc,ai,created) VALUES(${id},${user.id},${title},${roleId},${JSON.stringify(doc)}::jsonb,${ai},${Date.now()})`;
+    await activity(db, user.id, "resume", ai ? "Your headhunter-grade CV is ready" : "Your CV draft is ready", title, "/jobs?view=resumes&id=" + id);
+    return json({ id, doc, ai });
+  }
+  if (route === "service") {
+    const v = await body(req);
+    const label = str(v.label, 80, 2);
+    const keywords = (Array.isArray(v.keywords) ? v.keywords : [])
+      .filter((k): k is string => typeof k === "string").map((k) => k.trim().slice(0, 40)).filter((k) => k.length >= 3).slice(0, 6);
+    if (!keywords.length) throw new HttpError(400, "Add at least one keyword");
+    const [{ n }] = await db`SELECT COUNT(*) AS n FROM hq_services WHERE user_id=${user.id}`;
+    if (n >= 5) throw new HttpError(400, "Up to five services per account");
+    await db`INSERT INTO hq_services(id,user_id,label,keywords,created) VALUES(${crypto.randomUUID()},${user.id},${label},${JSON.stringify(keywords)}::jsonb,${Date.now()})`;
+    const scan = await scanSignals(db, user.id);
+    return json({ ok: true, found: scan.found });
+  }
+  if (route === "service/delete") {
+    const v = await body(req);
+    const id = str(v.id, 64, 1);
+    await db.transaction([
+      db`DELETE FROM hq_signals WHERE user_id=${user.id} AND service_id=${id}`,
+      db`DELETE FROM hq_services WHERE user_id=${user.id} AND id=${id}`,
+    ]);
+    return json({ ok: true });
+  }
+  if (route === "signals/scan") {
+    active(user);
+    return json(await scanSignals(db, user.id));
+  }
+  if (route === "signal") {
+    const v = await body(req);
+    const status = str(v.status, 20);
+    if (!["new", "contacted", "dismissed"].includes(status)) throw new HttpError(400, "Invalid status");
+    await db`UPDATE hq_signals SET status=${status} WHERE id=${str(v.id, 64, 1)} AND user_id=${user.id}`;
+    return json({ ok: true });
+  }
+  if (route === "activity/read") {
+    await db`UPDATE hq_activity SET read=true WHERE user_id=${user.id} AND NOT read`;
+    return json({ ok: true });
+  }
+  if (route === "billing/checkout") {
+    if (!billingEnabled()) throw new HttpError(503, "Billing is not configured yet");
+    return json({ url: await checkoutUrl(user, url.origin) });
+  }
+  if (route === "billing/portal") return json({ url: await portalUrl(user, url.origin) });
+  if (route === "review") {
+    const form = await req.formData().catch(() => null);
+    if (!form) throw new HttpError(400, "Invalid request");
+    const field = (k: string, max: number) => (typeof form.get(k) === "string" ? String(form.get(k)).trim().slice(0, max) : "");
+    const file = form.get("file");
+    const got = file instanceof File && file.size ? await intake(file) : null;
+    const id = await submitReview(db, user, got, field("target_role", 120), field("notes", 2000));
+    return json({ id });
+  }
+  if (route === "review/cancel") {
+    const v = await body(req);
+    await cancelReview(db, user, str(v.id, 64, 1));
+    return json({ ok: true });
+  }
+  if (route === "admin/review/claim") {
+    if (!isReviewer(user)) throw new HttpError(403, "Reviewers only");
+    const v = await body(req);
+    await claim(db, user, str(v.id, 64, 1));
+    return json({ ok: true });
+  }
+  if (route === "admin/review/deliver") {
+    if (!isReviewer(user)) throw new HttpError(403, "Reviewers only");
+    const form = await req.formData().catch(() => null);
+    const file = form?.get("file");
+    if (!form || !(file instanceof File) || !file.size) throw new HttpError(400, "Attach the finished CV");
+    const id = typeof form.get("id") === "string" ? String(form.get("id")) : "";
+    const note = typeof form.get("note") === "string" ? String(form.get("note")).trim().slice(0, 2000) : "";
+    return json(await deliver(db, user, id, await intake(file), note));
+  }
+  if (route === "admin/discover") {
+    if (!isAdmin(user)) throw new HttpError(403, "Admins only");
+    return json(await discover(db, { budgetMs: 240_000, force: true }));
+  }
+  throw new HttpError(404, "Unknown endpoint");
+}
+
+async function handle(req: Request, ctx: { params: Promise<{ path: string[] }> }, fn: typeof GETroute) {
+  try {
+    return await fn(req, (await ctx.params).path, getDatabase());
+  } catch (e) {
+    if (e instanceof HttpError || e instanceof IntakeError || e instanceof ReviewError) return json({ error: e.message }, e.status);
+    console.error("3sixty API error", e);
+    return json({ error: "Something went wrong on our side. Please try again." }, 500);
+  }
+}
+export const GET = (req: Request, ctx: { params: Promise<{ path: string[] }> }) => handle(req, ctx, GETroute);
+export const POST = (req: Request, ctx: { params: Promise<{ path: string[] }> }) => handle(req, ctx, POSTroute);

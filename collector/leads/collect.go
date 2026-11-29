@@ -31,7 +31,8 @@ func database(ctx context.Context) (*pgxpool.Pool, error) {
 	cfg.MaxConns = 3
 	cfg.MinConns = 0
 	cfg.MaxConnIdleTime = time.Minute
-	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
+	// Simple protocol works through Supabase's transaction pooler (no server-side prepared statements).
+	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 	pool, err = pgxpool.NewWithConfig(ctx, cfg)
 	return pool, err
 }
@@ -102,6 +103,10 @@ func Collect(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		w.Header().Set("Allow", "POST")
 		http.Error(w, "POST required", 405)
+		return
+	}
+	if !Authorized(r) {
+		http.Error(w, "Unauthorized", 401)
 		return
 	}
 	if origin := r.Header.Get("Origin"); origin != "" {

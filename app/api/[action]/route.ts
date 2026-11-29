@@ -9,16 +9,23 @@ import {
 } from "@/lib/scout/service";
 import { leadFeed, liveCandidates, scanLeads } from "@/lib/leads/service";
 import { validUri } from "@/lib/leads/stream";
+import { currentUser, isAdmin, isCron } from "@/lib/hq/auth";
+import type { Database } from "@/db/postgres";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 300;
 const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
+// The original scouting desk is private: scheduled jobs (CRON_SECRET) and admins only.
+async function allowed(req: Request, db: Database) {
+  return isCron(req) || isAdmin(await currentUser(db));
+}
 export async function GET(req: Request) {
   try {
     const url = new URL(req.url),
       route = url.pathname.split("/").pop(),
       db = getDatabase();
+    if (!(await allowed(req, db))) return json({ error: "Unauthorized" }, 401);
     if (route === "leads") return json(await leadFeed(db));
     if (route === "dashboard") return json(await dashboard(db));
     if (route === "job-history")
@@ -35,6 +42,7 @@ export async function POST(req: Request) {
     const url = new URL(req.url),
       origin = req.headers.get("origin"),
       db = getDatabase();
+    if (!(await allowed(req, db))) return json({ error: "Unauthorized" }, 401);
     if (origin && origin !== url.origin)
       return json({ error: "Cross-origin update rejected" }, 403);
     const route = url.pathname.split("/").pop();

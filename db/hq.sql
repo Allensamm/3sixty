@@ -1,0 +1,224 @@
+-- 3sixty SaaS schema. Idempotent: scripts/migrate-postgres.mjs runs it after postgres.sql.
+-- Statements are split on semicolons, so none may contain one inside a literal.
+
+CREATE TABLE IF NOT EXISTS hq_users (
+  id text PRIMARY KEY,
+  email text NOT NULL UNIQUE,
+  name text NOT NULL,
+  pass_hash text NOT NULL,
+  created bigint NOT NULL,
+  trial_ends bigint NOT NULL,
+  plan text NOT NULL DEFAULT 'trial',
+  stripe_customer text,
+  autopilot boolean NOT NULL DEFAULT false,
+  autopilot_min integer NOT NULL DEFAULT 82,
+  daily_cap integer NOT NULL DEFAULT 10,
+  email_apply boolean NOT NULL DEFAULT false,
+  digest boolean NOT NULL DEFAULT true,
+  agent_run bigint NOT NULL DEFAULT 0,
+  agent_cursor bigint NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS hq_sessions (
+  token_hash text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES hq_users(id) ON DELETE CASCADE,
+  created bigint NOT NULL,
+  expires bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS hq_sessions_user ON hq_sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS hq_login_attempts (
+  key text PRIMARY KEY,
+  failures integer NOT NULL,
+  window_start bigint NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hq_profiles (
+  user_id text PRIMARY KEY REFERENCES hq_users(id) ON DELETE CASCADE,
+  cv_text text NOT NULL,
+  cv_name text NOT NULL,
+  cv_file bytea,
+  cv_mime text,
+  doc jsonb NOT NULL,
+  ai boolean NOT NULL DEFAULT false,
+  updated bigint NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hq_companies (
+  id text PRIMARY KEY,
+  name text NOT NULL,
+  ats text NOT NULL,
+  slug text NOT NULL,
+  checked bigint NOT NULL DEFAULT 0,
+  next bigint NOT NULL DEFAULT 0,
+  status text NOT NULL DEFAULT 'pending',
+  roles integer NOT NULL DEFAULT 0,
+  note text NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS hq_companies_next ON hq_companies(next);
+
+CREATE TABLE IF NOT EXISTS hq_roles (
+  id text PRIMARY KEY,
+  company_id text NOT NULL,
+  company text NOT NULL,
+  title text NOT NULL,
+  location text NOT NULL,
+  remote boolean NOT NULL,
+  department text NOT NULL,
+  kind text NOT NULL,
+  url text NOT NULL,
+  apply_url text NOT NULL,
+  detail text NOT NULL,
+  contact_email text,
+  salary text NOT NULL,
+  posted bigint NOT NULL,
+  seen bigint NOT NULL,
+  updated bigint NOT NULL,
+  open boolean NOT NULL DEFAULT true
+);
+CREATE INDEX IF NOT EXISTS hq_roles_seen ON hq_roles(seen DESC) WHERE open;
+CREATE INDEX IF NOT EXISTS hq_roles_company ON hq_roles(company_id);
+
+CREATE TABLE IF NOT EXISTS hq_discovery_runs (
+  id text PRIMARY KEY,
+  started bigint NOT NULL,
+  finished bigint,
+  boards integer NOT NULL DEFAULT 0,
+  failed integer NOT NULL DEFAULT 0,
+  roles integer NOT NULL DEFAULT 0,
+  added integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS hq_discovery_started ON hq_discovery_runs(started DESC);
+
+CREATE TABLE IF NOT EXISTS hq_matches (
+  user_id text NOT NULL REFERENCES hq_users(id) ON DELETE CASCADE,
+  role_id text NOT NULL,
+  score integer NOT NULL,
+  reasons jsonb NOT NULL,
+  created bigint NOT NULL,
+  delivered bigint,
+  status text NOT NULL DEFAULT 'new',
+  PRIMARY KEY (user_id, role_id)
+);
+CREATE INDEX IF NOT EXISTS hq_matches_delivered ON hq_matches(user_id, delivered DESC NULLS LAST, score DESC);
+
+CREATE TABLE IF NOT EXISTS hq_resumes (
+  id text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES hq_users(id) ON DELETE CASCADE,
+  title text NOT NULL,
+  role_id text,
+  doc jsonb NOT NULL,
+  cover_letter text NOT NULL DEFAULT '',
+  ai boolean NOT NULL DEFAULT false,
+  created bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS hq_resumes_user ON hq_resumes(user_id, created DESC);
+
+CREATE TABLE IF NOT EXISTS hq_applications (
+  id text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES hq_users(id) ON DELETE CASCADE,
+  role_id text NOT NULL,
+  title text NOT NULL,
+  company text NOT NULL,
+  url text NOT NULL,
+  status text NOT NULL,
+  method text NOT NULL,
+  resume_id text,
+  cover_letter text NOT NULL DEFAULT '',
+  by_agent boolean NOT NULL DEFAULT false,
+  created bigint NOT NULL,
+  updated bigint NOT NULL,
+  UNIQUE (user_id, role_id)
+);
+CREATE INDEX IF NOT EXISTS hq_applications_user ON hq_applications(user_id, updated DESC);
+
+CREATE TABLE IF NOT EXISTS hq_activity (
+  id text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES hq_users(id) ON DELETE CASCADE,
+  kind text NOT NULL,
+  title text NOT NULL,
+  body text NOT NULL DEFAULT '',
+  link text NOT NULL DEFAULT '',
+  created bigint NOT NULL,
+  read boolean NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS hq_activity_user ON hq_activity(user_id, created DESC);
+
+CREATE TABLE IF NOT EXISTS hq_services (
+  id text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES hq_users(id) ON DELETE CASCADE,
+  label text NOT NULL,
+  keywords jsonb NOT NULL,
+  created bigint NOT NULL,
+  checked bigint NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS hq_services_user ON hq_services(user_id);
+
+CREATE TABLE IF NOT EXISTS hq_signals (
+  id text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES hq_users(id) ON DELETE CASCADE,
+  service_id text NOT NULL,
+  source text NOT NULL,
+  author text NOT NULL,
+  url text NOT NULL,
+  text text NOT NULL,
+  posted bigint NOT NULL,
+  created bigint NOT NULL,
+  status text NOT NULL DEFAULT 'new',
+  UNIQUE (user_id, url)
+);
+CREATE INDEX IF NOT EXISTS hq_signals_user ON hq_signals(user_id, posted DESC)
+;
+
+-- Human expert CV reviews: the user submits, a reviewer delivers an ATS-optimized CV within 24 hours.
+CREATE TABLE IF NOT EXISTS hq_reviews (
+  id text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES hq_users(id) ON DELETE CASCADE,
+  status text NOT NULL DEFAULT 'submitted',
+  target_role text NOT NULL DEFAULT '',
+  notes text NOT NULL DEFAULT '',
+  cv_name text NOT NULL,
+  cv_mime text NOT NULL,
+  cv_file bytea NOT NULL,
+  submitted bigint NOT NULL,
+  due bigint NOT NULL,
+  started bigint,
+  delivered bigint,
+  reviewer text,
+  result_name text,
+  result_mime text,
+  result_file bytea,
+  reviewer_note text NOT NULL DEFAULT ''
+)
+;
+CREATE INDEX IF NOT EXISTS hq_reviews_user ON hq_reviews(user_id, submitted DESC)
+;
+CREATE INDEX IF NOT EXISTS hq_reviews_queue ON hq_reviews(status, due)
+;
+
+-- Supabase publishes the public schema through its REST API. RLS with no policies
+-- closes that path. The app connects as the table owner, which bypasses RLS.
+ALTER TABLE listings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE saved ENABLE ROW LEVEL SECURITY;
+ALTER TABLE scans ENABLE ROW LEVEL SECURITY;
+ALTER TABLE source_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE job_history ENABLE ROW LEVEL SECURITY;
+ALTER TABLE lead_reviews ENABLE ROW LEVEL SECURITY;
+ALTER TABLE lead_sources ENABLE ROW LEVEL SECURITY;
+ALTER TABLE lead_inbox ENABLE ROW LEVEL SECURITY;
+ALTER TABLE outreach_cv ENABLE ROW LEVEL SECURITY;
+ALTER TABLE outreach_mail ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hq_users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hq_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hq_login_attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hq_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hq_companies ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hq_roles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hq_discovery_runs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hq_matches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hq_resumes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hq_applications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hq_activity ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hq_services ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hq_signals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hq_reviews ENABLE ROW LEVEL SECURITY
