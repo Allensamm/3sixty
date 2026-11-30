@@ -109,6 +109,7 @@ async function GETroute(req: Request, path: string[], db: Database) {
       (SELECT COUNT(*) FROM hq_matches WHERE user_id=${user.id} AND delivered IS NOT NULL AND score>=85) AS strong,
       (SELECT COUNT(*) FROM hq_applications WHERE user_id=${user.id}) AS applications,
       (SELECT COUNT(*) FROM hq_applications WHERE user_id=${user.id} AND status IN ('interview','offer')) AS interviews,
+      (SELECT COUNT(*) FROM hq_applications WHERE user_id=${user.id} AND by_agent AND created>${now - 86_400_000}) AS auto_today,
       (SELECT COUNT(*) FROM hq_activity WHERE user_id=${user.id} AND NOT read) AS unread,
       (SELECT COUNT(*) FROM hq_signals WHERE user_id=${user.id} AND status='new') AS signals,
       (SELECT COUNT(*) FROM hq_resumes WHERE user_id=${user.id}) AS resumes,

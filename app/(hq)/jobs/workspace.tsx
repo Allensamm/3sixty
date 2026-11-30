@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity as ActivityIcon, ArrowRight, BadgeCheck, Bell, Bookmark, Bot, BriefcaseBusiness, Check, CheckCircle2,
+  Activity as ActivityIcon, ArrowRight, Compass, BadgeCheck, Bell, Bookmark, Bot, BriefcaseBusiness, Check, CheckCircle2,
   ClipboardCheck, Clock, CreditCard, Download, ExternalLink, ShieldCheck, UserCheck, FileText, Globe2, Home, LoaderCircle, LogOut, MapPin, Megaphone, Menu,
   Plus, Printer, RefreshCw, ScanSearch, Search, Send, Sparkles, Target, Trash2, Upload, X, Zap,
 } from "lucide-react";
@@ -12,17 +12,18 @@ import { TIERS } from "@/lib/hq/plans";
 import { checkLocally } from "./cv-local";
 import { CvCheck } from "./cv-check";
 import { PlanBenefits } from "./benefits";
+import { LOOK, LockedFeature, PlanCard, PlanMatrix, PlanStrip, PlanTag, planOf, Tour, tourSeen, type PlanLimits } from "./plan-ui";
 import { CountUp, OrbitMark, Radar as RadarDial, useEntrance, Wordmark } from "../brand";
 
 // Names cycled on the radar while a sweep runs (every one of them is on the sweep list).
 const SWEEP_NAMES = ["new postings", "your target titles", "your skills", "your locations", "seniority fit", "fresh openings"];
 
-type View = "today" | "matches" | "applications" | "resumes" | "signals" | "profile" | "agent" | "billing" | "queue" | "payments";
+type View = "today" | "matches" | "applications" | "resumes" | "signals" | "profile" | "agent" | "perks" | "billing" | "queue" | "payments";
 type Me = {
   user: { id: string; name: string; email: string; plan: string; autopilot: boolean; autopilot_min: number; daily_cap: number; email_apply: boolean; digest: boolean; agent_run: number; admin: boolean; reviewer: boolean };
-  trial: { plan: string; paid: boolean; tierName: string; paidUntil: number; active: boolean; daysLeft: number; elapsed: number; target: number; days: number; ends: number; limits?: { tailorsPerMonth: number } };
+  trial: { plan: string; paid: boolean; tierName: string; paidUntil: number; active: boolean; daysLeft: number; elapsed: number; target: number; days: number; ends: number; limits?: PlanLimits };
   profile: (Profile & { cv_name: string; updated: number; ai: boolean }) | null;
-  counts: { delivered: number; waiting: number; today: number; strong: number; applications: number; interviews: number; unread: number; signals: number; resumes: number; reviews_open: number; queue: number; payments_pending: number };
+  counts: { delivered: number; waiting: number; today: number; strong: number; applications: number; interviews: number; auto_today?: number; unread: number; signals: number; resumes: number; reviews_open: number; queue: number; payments_pending: number };
   world: { live_boards: number; boards: number; open_roles: number; new_today: number; last_check: number | null };
   features: { ai: boolean; mail: boolean; billing: boolean };
   verify?: { verified: boolean; needed: boolean };
@@ -41,11 +42,12 @@ const VIEWS: { id: View; label: string; icon: typeof Home }[] = [
   { id: "signals", label: "Service signals", icon: Megaphone },
   { id: "profile", label: "My CV & profile", icon: FileText },
   { id: "agent", label: "3sixty settings", icon: Bot },
+  { id: "perks", label: "Plan perks", icon: Compass },
   { id: "billing", label: "Plan & billing", icon: CreditCard },
 ];
 const TITLES: Record<View, string> = {
   today: "Today", matches: "Your matches", applications: "Applications", resumes: "CV studio",
-  signals: "Service signals", profile: "My CV & profile", agent: "3sixty settings", billing: "Plan & billing",
+  signals: "Service signals", profile: "My CV & profile", agent: "3sixty settings", perks: "Plan perks", billing: "Plan & billing",
   queue: "Review queue",
   payments: "Payments",
 };
@@ -74,7 +76,7 @@ function hue(s: string) {
   for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360;
   return `hsl(${h} 70% 72%)`;
 }
-const firstName = (n: string) => n.split(" ")[0] || n;
+const firstName = (n: string) => { const f = n.trim().split(" ")[0] || n; return f.charAt(0).toUpperCase() + f.slice(1); };
 
 export type Initial = { view?: string; role?: string; id?: string; upgraded?: boolean; payment?: string; plan?: string };
 export default function Workspace({ initial }: { initial: Initial }) {
@@ -87,6 +89,8 @@ export default function Workspace({ initial }: { initial: Initial }) {
   const [resumeId, setResumeId] = useState<string | null>(initial.id ?? null);
   const [running, setRunning] = useState(false);
   const lastUnread = useRef<number | null>(null);
+  const [tour, setTour] = useState(false);
+  const tourChecked = useRef(false);
 
   const say = useCallback((m: string) => {
     setToast(m);
@@ -96,6 +100,8 @@ export default function Workspace({ initial }: { initial: Initial }) {
     const [m, a] = await Promise.all([api<Me>("me"), api<{ activity: Activity[] }>("activity")]);
     setMe(m);
     setActivity(a.activity);
+    // First visit on this device: show the plan-aware tour once.
+    if (!tourChecked.current) { tourChecked.current = true; if (!tourSeen(m.user.id)) setTour(true); }
     const fresh = a.activity.filter((x) => !x.read);
     if (lastUnread.current !== null && fresh.length > lastUnread.current && "Notification" in window && Notification.permission === "granted" && document.hidden)
       new Notification("3sixty · " + fresh[0].title, { body: fresh[0].body, icon: "/favicon.svg" });
@@ -174,8 +180,10 @@ export default function Workspace({ initial }: { initial: Initial }) {
     );
   const t = me.trial;
   const locked = !t.active && !t.paid && !me.user.admin && !me.user.reviewer;
+  const plan = planOf(t.plan);
+  const PlanIcon = LOOK[plan].icon;
   return (
-    <div className="hq-app">
+    <div className={"hq-app plan-" + LOOK[plan].cls}>
       <aside className={"hq-side" + (menu ? " open" : "")}>
         <Link href="/" className="hq-wordmark" aria-label="3sixty home"><Wordmark size={20} /></Link>
         <div className="hq-agent-pill">
@@ -186,8 +194,8 @@ export default function Workspace({ initial }: { initial: Initial }) {
           {VIEWS.map((v) => {
             const count = v.id === "matches" ? me.counts.today : v.id === "signals" ? me.counts.signals : 0;
             return (
-              <button key={v.id} className={view === v.id ? "on" : ""} onClick={() => go(v.id)}>
-                <v.icon />{v.label}
+              <button key={v.id} data-tour={"nav-" + v.id} className={(view === v.id ? "on" : "") + (v.id === "perks" ? " hq-nav-perks" : "")} onClick={() => go(v.id)}>
+                {v.id === "perks" ? <PlanIcon /> : <v.icon />}{v.id === "perks" ? LOOK[plan].perks : v.label}
                 {count > 0 && <span className="count">{count}</span>}
               </button>
             );
@@ -203,26 +211,14 @@ export default function Workspace({ initial }: { initial: Initial }) {
               <CreditCard />Payments{me.counts.payments_pending > 0 && <span className="count">{me.counts.payments_pending}</span>}
             </button>
           )}
-          <a className="hq-gigs-link" href="/gigs"><Megaphone /><span>Gig Desk<small>Free freelance gigs · last 12h</small></span><ArrowRight /></a>
+          <a className="hq-gigs-link" data-tour="gigs" href="/gigs"><Megaphone /><span>Gig Desk<small>Free freelance gigs · last 12h</small></span><ArrowRight /></a>
         </nav>
         <div className="hq-side-foot">
-          {t.paid ? (
-            <div className="hq-trial">
-              <b>3sixty {t.tierName}</b>
-              <span>Active · {t.daysLeft} day{t.daysLeft === 1 ? "" : "s"} left</span>
-              {t.daysLeft <= 5 && <button className="hq-btn primary sm" onClick={() => go("billing")}>Renew</button>}
-            </div>
-          ) : (
-            <div className="hq-trial">
-              <b>{t.active ? `${t.daysLeft} day${t.daysLeft === 1 ? "" : "s"} left in trial` : "Trial ended"}</b>
-              <div className="hq-bar"><i style={{ width: Math.min(100, (me.counts.delivered / t.target) * 100) + "%" }} /></div>
-              <span>{fmt(me.counts.delivered)} of {t.target} roles delivered</span>
-              <button className="hq-btn primary sm" onClick={() => go("billing")}>See plans</button>
-            </div>
-          )}
+          <PlanCard me={me} go={(v, x) => go(v as View, x)} />
           <div className="hq-me">
             <span className="hq-avatar">{me.user.name.slice(0, 1).toUpperCase()}</span>
             <div style={{ minWidth: 0, flex: 1 }}><div style={{ color: "var(--text)", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis" }}>{me.user.name}</div><div style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis" }}>{me.user.email}</div></div>
+            <button className="hq-icon-btn" title="Take the tour" aria-label="Take the tour" onClick={() => setTour(true)}><Compass /></button>
             <button className="hq-icon-btn" title="Sign out" onClick={async () => { await api("auth/logout", { json: {} }); location.href = "/"; }}><LogOut /></button>
           </div>
         </div>
@@ -233,10 +229,11 @@ export default function Workspace({ initial }: { initial: Initial }) {
         <header className="hq-bar-top">
           {running && <div className="hq-sweepbar" />}
           <button className="hq-bell hq-menu-btn" onClick={() => setMenu(true)} aria-label="Open menu"><Menu /></button>
-          <h1>{TITLES[view]}</h1>
+          <h1>{view === "perks" ? LOOK[plan].perks : TITLES[view]}</h1>
+          <span className="hq-head-plan"><PlanTag plan={plan} short /></span>
           <div className="right">
             {me.profile && t.active && (
-              <button className="hq-btn go sm" onClick={runAgent} disabled={running} title="Scan the market for you now">
+              <button className="hq-btn go sm" data-tour="sweep" onClick={runAgent} disabled={running} title="Scan the market for you now">
                 <OrbitMark size={18} spinning={running} /> {running ? "Sweeping…" : "3sixty now"}
               </button>
             )}
@@ -261,12 +258,14 @@ export default function Workspace({ initial }: { initial: Initial }) {
           {view === "signals" && <Signals me={me} say={say} refresh={refresh} />}
           {view === "profile" && <ProfileView key={me.profile?.updated ?? 0} me={me} refresh={refresh} say={say} go={go} />}
           {view === "agent" && <AgentSettings me={me} refresh={refresh} say={say} runAgent={runAgent} running={running} />}
+          {view === "perks" && <Perks me={me} say={say} go={go} />}
           {view === "billing" && <Billing me={me} say={say} autoPlan={initial.plan} go={go} />}
           {view === "queue" && me.user.reviewer && <ReviewQueue say={say} refresh={refresh} />}
           {view === "payments" && me.user.admin && <PaymentsAdmin say={say} refresh={refresh} />}
           </>}
         </div>
       </div>
+      {tour && <Tour me={me} setMenu={setMenu} onClose={() => setTour(false)} finish={() => go(me.profile ? "matches" : "today")} />}
       {toast && <div className="hq-toast" role="status"><CheckCircle2 />{toast}</div>}
     </div>
   );
@@ -328,6 +327,7 @@ function Today({ me, activity, go, follow, refresh, say, running }: Common & { a
           />
         </div>
       </div>
+      <PlanStrip me={me} go={(v) => go(v as View)} />
       <div className="hq-stats">
         <div className="hq-stat hq-glow" data-anim><span><Target /> Roles matched</span><b><CountUp value={me.counts.delivered} /></b><small>{fmt(me.counts.strong)} strong fits (85%+)</small></div>
         <div className="hq-stat hq-glow" data-anim><span><Send /> Applications</span><b><CountUp value={me.counts.applications} /></b><small>{me.user.autopilot ? "Autopilot on" : "Autopilot off"}</small></div>
@@ -652,6 +652,7 @@ function RoleDrawer({ id, me, close, say, go, refresh, setResumeId, onApplied }:
                     } catch (e) { say(e instanceof Error ? e.message : "Couldn't send the request"); } finally { setBusy(""); }
                   }}>{busy === "tailor-human" ? <LoaderCircle className="hq-spin" /> : <UserCheck />} Have 3sixty tailor my CV</button>
                 )}
+                {(me.trial.limits?.tailorsPerMonth ?? 0) === 0 && me.trial.active && <LockedFeature label="Have 3sixty tailor my CV" plan="headhunter" go={(v, x) => go(v as View, x)} />}
                 <button className="hq-btn" onClick={tailor} disabled={!!busy || !me.trial.active}>{busy === "cv" ? <LoaderCircle className="hq-spin" /> : <Sparkles />} Tailor my CV</button>
                 <a className="hq-btn ghost" href={r.url} target="_blank" rel="noreferrer noopener">Employer page <ExternalLink /></a>
               </div>
@@ -1056,7 +1057,7 @@ function AgentSettings({ me, refresh, say, runAgent, running }: Omit<Common, "go
         <div className="hq-panel-head"><Bot style={{ width: 17, color: "var(--mint)" }} /><h2>Autopilot</h2></div>
         <div className="hq-toggle"><div><b>Apply for me automatically</b><p>Each day 3sixty prepares tailored cover letters for your strongest new matches. Where the employer takes email applications, it can send them for you.</p></div><button className={"hq-switch" + (s.autopilot ? " on" : "")} aria-pressed={s.autopilot} aria-label="Autopilot" onClick={() => save({ autopilot: !s.autopilot })} /></div>
         <div className="hq-toggle"><div><b>Only roles scoring at least</b><p>3sixty won’t touch anything below this match score.</p></div><div className="hq-range"><input type="range" min={60} max={98} value={s.autopilot_min} onChange={(e) => setS({ ...s, autopilot_min: +e.target.value })} onMouseUp={() => save({ autopilot_min: s.autopilot_min })} onTouchEnd={() => save({ autopilot_min: s.autopilot_min })} onKeyUp={() => save({ autopilot_min: s.autopilot_min })} /><b>{s.autopilot_min}%</b></div></div>
-        <div className="hq-toggle"><div><b>Daily application limit</b><p>Quality over volume. Most hires come from a handful of well-targeted applications.</p></div><div className="hq-range"><input type="range" min={1} max={25} value={s.daily_cap} onChange={(e) => setS({ ...s, daily_cap: +e.target.value })} onMouseUp={() => save({ daily_cap: s.daily_cap })} onTouchEnd={() => save({ daily_cap: s.daily_cap })} onKeyUp={() => save({ daily_cap: s.daily_cap })} /><b>{s.daily_cap}/day</b></div></div>
+        <div className="hq-toggle"><div><b>Daily application limit</b><p>Quality over volume. Your plan allows up to {me.trial.limits?.autopilotPerDay ?? 5} a day{(me.trial.limits?.autopilotPerDay ?? 0) < 25 ? ` (Full 360: 25)` : ""}.</p></div><div className="hq-range"><input type="range" min={1} max={Math.max(1, me.trial.limits?.autopilotPerDay ?? 5)} value={Math.min(s.daily_cap, me.trial.limits?.autopilotPerDay ?? 5)} onChange={(e) => setS({ ...s, daily_cap: +e.target.value })} onMouseUp={() => save({ daily_cap: s.daily_cap })} onTouchEnd={() => save({ daily_cap: s.daily_cap })} onKeyUp={() => save({ daily_cap: s.daily_cap })} /><b>{Math.min(s.daily_cap, me.trial.limits?.autopilotPerDay ?? 5)}/day</b></div></div>
         <div className="hq-toggle"><div><b>Send email applications on my behalf</b><p>{me.features.mail ? `When a posting lists an application email, 3sixty sends your cover letter and CV from 3sixty with replies going to ${me.user.email}.` : "Email sending isn’t configured on this workspace yet, so applications are prepared for you to submit."}</p></div><button className={"hq-switch" + (s.email_apply ? " on" : "")} aria-pressed={s.email_apply} aria-label="Email applications" disabled={!me.features.mail} onClick={() => save({ email_apply: !s.email_apply })} /></div>
       </section>
       <section className="hq-panel">
@@ -1074,6 +1075,29 @@ function AgentSettings({ me, refresh, say, runAgent, running }: Omit<Common, "go
           <div className="hq-stat"><span>Your last sweep</span><b style={{ fontSize: 22 }}>{me.user.agent_run ? ago(me.user.agent_run) + " ago" : "—"}</b><small>runs automatically</small></div>
         </div>
       </section>
+    </div>
+  );
+}
+
+/* ── Plan perks / concierge ─────────────────────────────────────────────── */
+function Perks({ me, say, go }: Pick<Common, "me" | "say" | "go">) {
+  const plan = planOf(me.trial.plan);
+  const head: Record<string, [string, string]> = {
+    trial: ["Your Launch trial", "One expert CV review is included in your trial. Here’s what each plan adds when you’re ready."],
+    hunter: ["Your Launch perks", "Your monthly expert review lives here. Orbit and Full 360 add tailoring by 3sixty, LinkedIn help, a career call and interview prep."],
+    headhunter: ["Your Orbit perks", "Two expert reviews, CVs tailored by 3sixty for two jobs and a LinkedIn review, every 30 days."],
+    executive: ["Your Full 360 concierge", "Unlimited expert reviews in 12 hours, five CVs tailored by 3sixty, LinkedIn review and rewrite, a monthly 1:1 call and prep notes for every interview."],
+    expired: ["Plans", "Pick a plan to switch 3sixty back on."],
+  };
+  return (
+    <div style={{ display: "grid", gap: 18, maxWidth: 1000 }}>
+      <div className={"hq-perks-hero " + LOOK[plan].cls}>
+        <PlanTag plan={plan} />
+        <h2>{head[plan][0]}</h2>
+        <p>{head[plan][1]}</p>
+      </div>
+      {me.trial.active && <PlanBenefits say={say} go={(v) => go(v)} />}
+      <PlanMatrix current={plan} go={(v, x) => go(v as View, x)} />
     </div>
   );
 }
@@ -1123,7 +1147,7 @@ function Billing({ me, say, autoPlan, go }: { me: Me; say: (m: string) => void; 
         </div>
         <span className="hq-chip mint"><ShieldCheck style={{ width: 13 }} /> Secure card checkout by Flutterwave</span>
       </div>
-      {(t.active || t.paid) && <PlanBenefits say={say} go={(v) => go(v)} />}
+      {(t.active || t.paid) && <button className="hq-btn sm" style={{ justifySelf: "start" }} onClick={() => go("perks")}><Compass /> See and use your {LOOK[planOf(t.plan)].perks.toLowerCase()}</button>}
       <div className="hq-pricing" style={{ gridTemplateColumns: "repeat(3, 1fr)", maxWidth: "none", marginTop: 0 }}>
         {(TIERS as Tier[]).map((tier) => (
           <div key={tier.id} className={"hq-plan" + (tier.featured ? " featured" : "")} style={t.plan === tier.id ? { borderColor: "var(--mint)" } : undefined}>
