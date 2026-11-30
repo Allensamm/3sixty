@@ -6,7 +6,7 @@ import Studio from "../../studio";
 import "../../admin.css";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "CV Studio · 3sixty Admin" };
+export const metadata = { title: "CV Studio · 3sixty Admin", robots: { index: false, follow: false } };
 
 export default async function StudioPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

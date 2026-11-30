@@ -297,6 +297,24 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     await destroySession(db);
     return json({ ok: true });
   }
+  // Free public ATS checker (/free-ats-cv-checker): pasted CV + pasted job description in,
+  // the same scored check members get out. Nothing is stored. 20 checks per network per hour.
+  if (route === "tools/ats-check") {
+    if (ip && !/^(::1|::ffff:127\.|127\.)/.test(ip) && (await overLimit(db, "ats|" + ip, 20, 3_600_000))) {
+      await logEvent(db, ip, null, "rate_limited", route);
+      throw new HttpError(429, "You’ve run a lot of checks. Try again in an hour, or start free for unlimited checks.");
+    }
+    const v = await body(req);
+    const cvText = str(v.cvText, 60_000, 150), jobText = str(v.jobText, 30_000, 150);
+    const jobTitle = typeof v.jobTitle === "string" ? v.jobTitle.trim().slice(0, 150) : "";
+    const cvName = typeof v.cvName === "string" && v.cvName.trim() ? safeName(v.cvName.trim().slice(0, 120)) : "Pasted CV";
+    const mime = typeof v.mime === "string" && /^(application\/pdf|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|text\/plain)$/.test(v.mime) ? v.mime : "text/plain";
+    const HEAD = /^(about( the)?( role| job| team| you| us)?|requirements|minimum requirements|qualifications|basic qualifications|preferred qualifications|responsibilities|key responsibilities|what you('|’)ll do|what you('|’)ll bring|what we('|’)re looking for|who you are|you have|you will|nice to have|bonus( points)?|must have|must-haves|skills|benefits|perks|the role|job description|your role|your impact)\s*:?$/i;
+    const text = jobText.replace(/\r/g, "").split("\n").map((l) => { const x = l.trim(); return HEAD.test(x) ? "## " + x.replace(/:$/, "") : x.replace(/^[-*•▪◦·]\s*/, "• "); }).join("\n");
+    const title = jobTitle || text.split("\n").find((l) => l && !l.startsWith("##") && l.length < 90)?.replace(/^•\s*/, "") || "";
+    const result = checkCv({ text: cvText, name: cvName, mime }, null, { text, sections: [], source: "stored" }, title);
+    return json({ result });
+  }
 
   const user = await need(db);
   // Per-user limits on anything costly (outside APIs, file processing, AI, payments).

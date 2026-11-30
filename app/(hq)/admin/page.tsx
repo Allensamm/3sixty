@@ -6,7 +6,7 @@ import AdminApp from "./admin";
 import "./admin.css";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Admin · 3sixty" };
+export const metadata = { title: "Admin · 3sixty", robots: { index: false, follow: false } };
 
 // The admin CRM. Admins (ADMIN_EMAILS) see everything; reviewers (REVIEWER_EMAILS) see the review queue only.
 export default async function AdminPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {

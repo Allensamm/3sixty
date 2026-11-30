@@ -4,7 +4,7 @@ import { currentUser } from "@/lib/hq/auth";
 import Workspace from "./workspace";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "3sixty" };
+export const metadata = { title: "3sixty", robots: { index: false, follow: false } };
 
 export default async function AppPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await currentUser(getDatabase());

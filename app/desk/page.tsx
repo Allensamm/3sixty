@@ -4,7 +4,7 @@ import { currentUser, isAdmin } from "@/lib/hq/auth";
 import ScoutDesk from "../scout-desk";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "3sixty · Lead desk" };
+export const metadata = { title: "3sixty · Lead desk", robots: { index: false, follow: false } };
 
 // The original single-user scouting desk, now behind an admin sign-in.
 export default async function LeadDesk() {

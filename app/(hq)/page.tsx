@@ -2,12 +2,14 @@ import { Fragment } from "react";
 import Link from "next/link";
 import {
   ArrowRight, BellRing, Check, Clock, FileText, IdCard, Megaphone, MessageSquare, Radar, ScanSearch,
-  Send, ShieldCheck, Sparkles, Target, UserCheck, Zap,
+  Send, ShieldCheck, Target, UserCheck, Zap,
 } from "lucide-react";
 import { getDatabase } from "@/db/postgres";
 import { discoveryStats } from "@/lib/hq/discovery";
 import { TIERS } from "@/lib/hq/plans";
-import { Wordmark } from "./brand";
+import { SiteFooter, SiteHeader } from "./site-chrome";
+import type { Metadata } from "next";
+import { abs, BRAND, ld, SITE_URL } from "@/lib/hq/site";
 import Globe from "./globe";
 import { HowItWorks, LandingMotion } from "./landing-motion";
 
@@ -29,28 +31,50 @@ const Words = ({ text }: { text: string }) => (
   <>{text.split(" ").map((w, i, all) => <Fragment key={i}><span className="w-wrap"><span className="w">{w}</span></span>{i < all.length - 1 ? " " : ""}</Fragment>)}</>
 );
 
+export const metadata: Metadata = {
+  title: { absolute: "3sixty: AI Job Search With Real CV Experts | 10 Days Free" },
+  description: "Upload your CV: 3sixty finds live roles that fit, checks your CV against each for ATS, applies with tailored cover letters, and real experts rewrite your CV.",
+  alternates: { canonical: "/" },
+};
+
+/** Structured data: who we are, the product and its prices, and the FAQ (for search and answer engines). */
+function homeLd(faq: [string, string][]) {
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      { "@type": "Organization", "@id": SITE_URL + "/#org", name: BRAND.name, url: SITE_URL, logo: abs(BRAND.logo), description: BRAND.description },
+      { "@type": "WebSite", "@id": SITE_URL + "/#website", url: SITE_URL, name: BRAND.name, publisher: { "@id": SITE_URL + "/#org" }, inLanguage: "en" },
+      {
+        "@type": "SoftwareApplication", "@id": SITE_URL + "/#app", name: BRAND.name, url: SITE_URL, applicationCategory: "BusinessApplication", applicationSubCategory: "Job search",
+        operatingSystem: "Web", description: BRAND.description, publisher: { "@id": SITE_URL + "/#org" },
+        featureList: ["AI job matching from your CV", "ATS CV check against each job", "Auto-apply with tailored cover letters", "Expert CV reviews by real people", "LinkedIn profile review", "Interview preparation notes"],
+        offers: TIERS.map((t) => ({ "@type": "Offer", name: t.name, price: t.price, priceCurrency: "USD", url: abs("/#pricing"), description: t.tagline,
+          priceSpecification: { "@type": "UnitPriceSpecification", price: t.price, priceCurrency: "USD", billingDuration: "P30D", unitText: "month" } })),
+      },
+      { "@type": "FAQPage", "@id": SITE_URL + "/#faq", mainEntity: faq.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) },
+    ],
+  };
+}
+
+const FAQ: [string, string][] = [
+  ["Are these real jobs?", "Yes. Every role is a live opening posted by the employer, and each one links to the original posting so you always apply in the right place. Closed roles drop out automatically."],
+  ["Does it really apply for me?", "Yes, within limits you set. When a posting accepts applications by email, 3sixty sends your tailored cover letter and CV, and replies come straight to you. When an employer requires their own form, everything is prepared and you submit in one click. Autopilot is off until you switch it on."],
+  ["Who works on my CV?", "3sixty’s CV experts: real people, not an AI. You send your CV with the roles you’re targeting, and within 24 hours (12 on Full 360) you get back an ATS-optimized version built from your real experience, with notes on what changed. Nothing is invented."],
+  ["When will I see results?", "Matched roles arrive within minutes of uploading your CV, and your reviewed CV within a day. Interviews depend on your field and how many roles you act on. Most people need a few weeks of steady applications. We won’t promise you a job in a week; we’ll make sure you never miss the right openings."],
+  ["What if my field is niche?", "During the trial 3sixty widens to good-but-not-perfect fits, and you can add target titles, locations and skills at any time. Every role is re-scored the moment you do."],
+  ["Is there a free trial?", "Yes, on Launch: 10 days free with no card, up to 100 matched roles and one expert CV review. Orbit and Full 360 don’t have a trial: they start the day you pay, with everything included from day one."],
+  ["How do I pay?", "By card, on Flutterwave’s secure payment page. 3sixty never sees your card details. Plans run for 30 days, and we remind you before yours ends. Renew whenever you like, and new days are added to the end."],
+  ["Is my CV safe?", "Your file is checked for hidden scripts and macros on your own device before it’s uploaded, and again on our side. It’s only shared with an employer when you, or your autopilot rules, choose to apply. You can replace it any time."],
+];
+
 export default async function Landing() {
   const s = await stats();
   const openRoles = s?.open_roles && s.open_roles > 1000 ? s.open_roles : null;
   return (
     <>
       <LandingMotion />
-      <header className="hq-top">
-        <div className="hq-wrap">
-          <Link href="/" aria-label="3sixty home" style={{ textDecoration: "none" }}><Wordmark /></Link>
-          <nav>
-            <a href="#how">How it works</a>
-            <a href="#experts">CV experts</a>
-            <a href="#first-10-days">First 10 days</a>
-            <a href="#pricing">Pricing</a>
-            <a href="#faq">FAQ</a>
-          </nav>
-          <div className="cta">
-            <Link href="/login" className="hq-btn ghost sm">Log in</Link>
-            <Link href="/signup" className="hq-btn go sm">Start free <ArrowRight /></Link>
-          </div>
-        </div>
-      </header>
+      <script type="application/ld+json" dangerouslySetInnerHTML={ld(homeLd(FAQ))} />
+      <SiteHeader home />
 
       <main className="hq-land-main">
         {/* Hero */}
@@ -255,14 +279,7 @@ export default async function Landing() {
           <div className="hq-wrap">
             <div data-reveal><span className="hq-kicker">Questions</span><h2 className="hq-h2">Straight answers.</h2></div>
             <div className="hq-faq" data-stagger>
-              <details><summary>Are these real jobs?</summary><p>Yes. Every role is a live opening posted by the employer, and each one links to the original posting so you always apply in the right place. Closed roles drop out automatically.</p></details>
-              <details><summary>Does it really apply for me?</summary><p>Yes, within limits you set. When a posting accepts applications by email, 3sixty sends your tailored cover letter and CV, and replies come straight to you. When an employer requires their own form, everything is prepared and you submit in one click. Autopilot is off until you switch it on.</p></details>
-              <details><summary>Who works on my CV?</summary><p>3sixty’s CV experts: real people, not an AI. You send your CV with the roles you’re targeting, and within 24 hours (12 on Full 360) you get back an ATS-optimized version built from your real experience, with notes on what changed. Nothing is invented.</p></details>
-              <details><summary>When will I see results?</summary><p>Matched roles arrive within minutes of uploading your CV, and your reviewed CV within a day. Interviews depend on your field and how many roles you act on. Most people need a few weeks of steady applications. We won’t promise you a job in a week; we’ll make sure you never miss the right openings.</p></details>
-              <details><summary>What if my field is niche?</summary><p>During the trial 3sixty widens to good-but-not-perfect fits, and you can add target titles, locations and skills at any time. Every role is re-scored the moment you do.</p></details>
-              <details><summary>Is there a free trial?</summary><p>Yes, on Launch: 10 days free with no card, up to 100 matched roles and one expert CV review. Orbit and Full 360 don’t have a trial: they start the day you pay, with everything included from day one.</p></details>
-              <details><summary>How do I pay?</summary><p>By card, on Flutterwave’s secure payment page. 3sixty never sees your card details. Plans run for 30 days, and we remind you before yours ends. Renew whenever you like, and new days are added to the end.</p></details>
-              <details><summary>Is my CV safe?</summary><p>Your file is checked for hidden scripts and macros on your own device before it’s uploaded, and again on our side. It’s only shared with an employer when you, or your autopilot rules, choose to apply. You can replace it any time.</p></details>
+              {FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
             </div>
           </div>
         </section>
@@ -278,18 +295,7 @@ export default async function Landing() {
         </section>
       </main>
 
-      <footer className="hq-footer">
-        <div className="hq-wrap hq-footer-grid">
-          <div>
-            <Wordmark size={20} />
-            <p style={{ margin: "12px 0 0", maxWidth: 320, lineHeight: 1.6 }}>Your 24/7 headhunter: the whole job market swept for you, and real experts on your CV.</p>
-          </div>
-          <div><b>Product</b><a href="#how">How it works</a><a href="#experts">CV experts</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></div>
-          <div><b>Account</b><Link href="/signup">Start free</Link><Link href="/login">Log in</Link></div>
-          <div><b>Trust</b><span className="hq-foot-trust"><Sparkles /> Nothing invented on your CV</span><span className="hq-foot-trust"><ShieldCheck /> Files checked before upload</span></div>
-        </div>
-        <div className="hq-wrap hq-footer-base">© {new Date().getFullYear()} 3sixty. All rights reserved.</div>
-      </footer>
+      <SiteFooter />
     </>
   );
 }

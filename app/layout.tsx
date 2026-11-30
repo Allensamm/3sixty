@@ -1,14 +1,25 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { BRAND, SITE_URL } from "@/lib/hq/site";
+
 export const metadata: Metadata = {
-  title: "3sixty · Your AI headhunter",
-  description:
-    "3sixty reads your CV, scans the hiring market around the clock, matches you to the roles worth your time, has 3sixty’s experts rework your CV within 24 hours, and applies for you.",
-  icons: { icon: "/favicon.svg" },
+  metadataBase: new URL(SITE_URL),
+  title: "3sixty · AI job search with real CV experts",
+  description: BRAND.description,
+  applicationName: BRAND.name,
+  icons: { icon: "/favicon.svg", apple: "/brand/3sixty-icon.png" },
   openGraph: {
-    title: "3sixty · Your AI headhunter",
-    description: "Up to 100 hand-matched roles in your first 10 days. Free.",
+    siteName: BRAND.name,
+    title: "3sixty · AI job search with real CV experts",
+    description: "Live roles matched to your CV, an ATS check for each one, and real experts on your CV. 10 days free.",
     type: "website",
+    locale: "en_US",
+  },
+  twitter: { card: "summary_large_image" },
+  // Search console ownership checks: set these env vars to the codes Google and Bing give you.
+  verification: {
+    google: process.env.GOOGLE_SITE_VERIFICATION || undefined,
+    other: process.env.BING_SITE_VERIFICATION ? { "msvalidate.01": process.env.BING_SITE_VERIFICATION } : undefined,
   },
 };
 export const viewport: Viewport = { themeColor: "#06080a" };
