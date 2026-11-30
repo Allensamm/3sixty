@@ -56,6 +56,7 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       { source: "/app", destination: "/jobs", permanent: true },
+      { source: "/payments", destination: "/jobs?view=billing", permanent: false },
     ];
   },
 };
