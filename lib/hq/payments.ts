@@ -4,22 +4,17 @@ import { mailEnabled, sendMail } from "./mail";
 import { PLAN_DAYS, tierById } from "./plans";
 import type { User } from "./types";
 
-// Card payments run through Flutterwave's hosted checkout: the client is sent to
-// Flutterwave's own payment page, never a card form on 3sixty. When they come back
-// (and again through the webhook) the transaction is verified with Flutterwave's
-// API before the plan switches on for 30 days.
+// In-flight card checkouts still return to the legacy verification endpoint.
 const day = 86_400_000;
 const FLW = "https://api.flutterwave.com/v3";
 const secret = () => (process.env.FLW_SECRET_KEY || "").trim();
-export const paymentsEnabled = () => /^FLWSECK/.test(secret());
-export const flutterwaveTest = () => secret().includes("_TEST");
 
 export class PaymentError extends Error {
   constructor(public status: number, message: string) {
     super(message);
   }
 }
-// Short, unambiguous reference that is also Flutterwave's tx_ref.
+// The customer can paste this short reference into the transfer memo.
 function reference() {
   const abc = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
   const bytes = crypto.getRandomValues(new Uint8Array(8));
@@ -42,29 +37,15 @@ const flwFetch: FlwFetch = async (path, init) => {
 let flw = flwFetch;
 export const setFlutterwaveFetch = (f: FlwFetch) => void (flw = f);
 
-/** Create a Flutterwave checkout for a plan and return the hosted payment page link. */
-export async function requestPayment(db: Database, user: User, tierId: string, origin: string) {
+export async function requestPayment(db: Database, user: User, tierId: string) {
   const tier = tierById(tierId);
   if (!tier) throw new PaymentError(400, "Choose a plan");
-  if (!paymentsEnabled()) throw new PaymentError(503, "Card payments aren't switched on yet. Please contact support.");
-  const ref = reference();
-  await db`INSERT INTO hq_payments(id,user_id,tier,amount,reference,created,note)
-    VALUES(${crypto.randomUUID()},${user.id},${tier.id},${tier.price},${ref},${Date.now()},${"Card · Flutterwave"})`;
-  const data = (await flw("/payments", {
-    method: "POST",
-    body: {
-      tx_ref: ref,
-      amount: tier.price,
-      currency: "USD",
-      redirect_url: `${origin}/api/flutterwave`,
-      payment_options: "card",
-      customer: { email: user.email, name: user.name },
-      customizations: { title: `3sixty ${tier.name}`, description: `3sixty ${tier.name}, 30 days` },
-      meta: { user_id: user.id, tier: tier.id },
-    },
-  })) as { link?: string };
-  if (!data.link || !data.link.startsWith("https://")) throw new PaymentError(502, "Flutterwave didn't return a checkout link");
-  return { link: data.link, reference: ref, amount: tier.price, tier: tier.name };
+  const [payment] = await db`INSERT INTO hq_payments(id,user_id,tier,amount,reference,created,method)
+    VALUES(${crypto.randomUUID()},${user.id},${tier.id},${tier.price},${reference()},${Date.now()},'grey')
+    ON CONFLICT (user_id,tier) WHERE method='grey' AND status='pending'
+    DO UPDATE SET tier=EXCLUDED.tier
+    RETURNING id,tier,amount,reference,created,status,method,receipt_mime,claimed_reference,decided,note`;
+  return payment;
 }
 
 type FlwTxn = { id: number; tx_ref: string; status: string; amount: number; currency: string; card?: { last_4digits?: string; type?: string } };
@@ -76,9 +57,10 @@ type FlwTxn = { id: number; tx_ref: string; status: string; amount: number; curr
 export async function settle(db: Database, transactionId: string | number) {
   if (!/^\d{1,20}$/.test(String(transactionId))) return { ok: false, reason: "bad id" };
   const t = (await flw(`/transactions/${transactionId}/verify`)) as FlwTxn;
-  const [p] = await db`SELECT * FROM hq_payments WHERE reference=${t.tx_ref}`;
+  const [p] = await db`SELECT id,status,amount FROM hq_payments WHERE method='flutterwave' AND reference=${t.tx_ref}`;
   if (!p) return { ok: false, reason: "unknown reference" };
   if (p.status === "confirmed") return { ok: true, reason: "already confirmed" };
+  if (p.status !== "pending") return { ok: false, reason: "already handled" };
   if (t.status !== "successful") return { ok: false, reason: t.status };
   if (t.currency !== "USD" || Number(t.amount) < Number(p.amount)) {
     await db`UPDATE hq_payments SET status='rejected',decided=${Date.now()},decided_by='flutterwave',note=${`Amount mismatch: ${t.currency} ${t.amount}`}
@@ -97,37 +79,66 @@ export async function settle(db: Database, transactionId: string | number) {
 }
 
 export const myPayments = (db: Database, user: User) =>
-  db`SELECT id,tier,amount,reference,status,created,decided,note FROM hq_payments
-     WHERE user_id=${user.id} AND status<>'pending' ORDER BY created DESC LIMIT 20`;
+  db`SELECT id,tier,amount,reference,status,created,decided,note,method,receipt_mime,claimed_reference FROM hq_payments
+     WHERE user_id=${user.id} AND (method='grey' OR status<>'pending')
+     ORDER BY (status='pending') DESC,created DESC LIMIT 30`;
 
 export const paymentQueue = (db: Database) =>
-  db`SELECT p.*, u.name AS user_name, u.email AS user_email, u.plan_tier, u.plan_until FROM hq_payments p JOIN hq_users u ON u.id=p.user_id
-     WHERE (p.status='pending' AND p.created>${Date.now() - 2 * day}) OR p.decided>${Date.now() - 30 * day}
-     ORDER BY (p.status<>'pending'), p.created DESC LIMIT 200`;
+  db`SELECT p.id,p.user_id,p.tier,p.amount,p.reference,p.status,p.created,p.decided,p.decided_by,
+       p.note,p.method,p.receipt_mime,p.claimed_reference,u.name AS user_name,u.email AS user_email
+     FROM hq_payments p JOIN hq_users u ON u.id=p.user_id
+     WHERE (p.status='pending' AND (p.method='grey' OR p.created>${Date.now() - 2 * day})) OR p.decided>${Date.now() - 30 * day}
+     ORDER BY (p.status<>'pending'), (p.receipt_mime IS NOT NULL) DESC,p.created DESC LIMIT 200`;
 
-/** Switch a paid plan on: it runs 30 days from now, or from the current end date if still active. */
-async function activate(db: Database, id: string, by: string, note: string | null) {
+/** Record the transfer, entitlement and customer notification in one atomic statement. */
+export async function activate(db: Database, id: string, by: string, note: string | null, greyReference: string | null = null) {
   const now = Date.now();
-  const [p] = await db`UPDATE hq_payments SET status='confirmed',decided=${now},decided_by=${by},note=COALESCE(${note},note)
-    WHERE id=${id} AND status='pending' RETURNING user_id,tier,amount`;
-  if (!p) throw new PaymentError(409, "Already handled");
-  const tier = tierById(p.tier)!;
-  const [u] = await db`UPDATE hq_users SET plan='paid',plan_tier=${tier.id},plan_reminded=0,
-      plan_until=GREATEST(plan_until,${now}) + ${PLAN_DAYS * day}
-    WHERE id=${p.user_id} RETURNING name,email,plan_until`;
-  const until = new Date(u.plan_until).toDateString();
-  await activity(db, p.user_id, "system", `Welcome to ${tier.name}`, `Payment of $${p.amount} received. Your plan runs until ${until}.`, "/jobs?view=billing");
+  let result;
+  try {
+    result = await db`WITH paid AS (
+      UPDATE hq_payments SET status='confirmed',decided=${now},decided_by=${by},
+        note=COALESCE(${note},note),grey_reference=${greyReference}
+      WHERE id=${id} AND status='pending' AND ((method='grey') = (${greyReference}::text IS NOT NULL))
+      RETURNING user_id,tier,amount
+    ), entitlement AS (
+      UPDATE hq_users u SET plan='paid',plan_tier=p.tier,plan_reminded=0,
+        plan_until=GREATEST(u.plan_until,${now}) + ${PLAN_DAYS * day}::bigint
+      FROM paid p WHERE u.id=p.user_id RETURNING u.id,u.name,u.email,u.plan_until,p.tier,p.amount
+    ), notify AS (
+      INSERT INTO hq_activity(id,user_id,kind,title,body,link,created)
+      SELECT ${crypto.randomUUID()},id,'system','Payment received',
+        'Your $' || amount || ' payment is confirmed. Your plan is active.','/jobs?view=billing',${now} FROM entitlement
+    ) SELECT * FROM entitlement`;
+  } catch (e) {
+    if ((e as { code?: string; constraint_name?: string }).code === "23505" &&
+        (e as { constraint_name?: string }).constraint_name === "hq_payments_grey_reference_key")
+      throw new PaymentError(409, "That Grey transfer has already been applied");
+    throw e;
+  }
+  const [u] = result;
+  if (!u) throw new PaymentError(409, "Payment already handled or transfer reference missing");
+  const tier = tierById(u.tier)!;
   if (mailEnabled())
     await sendMail({
       to: u.email,
       subject: `You're on 3sixty ${tier.name}`,
-      text: `Hi ${u.name.split(" ")[0]},\n\nWe've received your $${p.amount} payment. 3sixty ${tier.name} is active until ${until}.\n\n— 3sixty`,
+      text: `Hi ${u.name.split(" ")[0]},\n\nWe've received your $${u.amount} payment. 3sixty ${tier.name} is active until ${new Date(u.plan_until).toDateString()}.\n\n— 3sixty`,
     }).catch(() => {});
   return { until: u.plan_until };
 }
 
-/** Admin override for a payment that went through but didn't confirm on its own. */
-export const confirmPayment = (db: Database, admin: User, id: string) => activate(db, id, admin.email, null);
+export async function confirmPayment(db: Database, admin: User, id: string, greyReference: string) {
+  const [payment] = await db`SELECT method,amount,reference FROM hq_payments WHERE id=${id}`;
+  if (!payment) throw new PaymentError(404, "Payment not found");
+  if (payment.method !== "grey") return activate(db, id, admin.email, null);
+  const ref = greyReference.trim().toUpperCase();
+  if (!ref || ref === payment.reference) throw new PaymentError(400, "Enter the transaction reference from Grey");
+  const [deposit] = await db`SELECT amount,currency,source_currency,client_reference FROM hq_grey_deposits WHERE reference=${ref}`;
+  if (deposit && (Number(deposit.amount) !== payment.amount || deposit.currency !== "USD" || deposit.source_currency !== "USD" ||
+      (deposit.client_reference && deposit.client_reference !== payment.reference)))
+    throw new PaymentError(409, "The Grey deposit details do not match this payment");
+  return activate(db, id, admin.email, "Bank transfer verified by 3sixty", ref);
+}
 
 export async function rejectPayment(db: Database, admin: User, id: string, note: string) {
   const [p] = await db`UPDATE hq_payments SET status='rejected',decided=${Date.now()},decided_by=${admin.email},note=${note}

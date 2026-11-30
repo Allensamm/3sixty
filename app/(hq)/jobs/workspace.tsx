@@ -3,13 +3,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity as ActivityIcon, ArrowRight, Compass, BadgeCheck, Bell, Bookmark, Bot, BriefcaseBusiness, Check, CheckCircle2,
-  ClipboardCheck, Clock, CreditCard, Download, ExternalLink, ShieldCheck, UserCheck, FileText, Globe2, Home, LoaderCircle, LogOut, MapPin, Megaphone, Menu,
+  ClipboardCheck, Clock, Landmark, Download, ExternalLink, ShieldCheck, UserCheck, FileText, Globe2, Home, LoaderCircle, LogOut, MapPin, Megaphone, Menu,
   Plus, Printer, RefreshCw, ScanSearch, Search, Send, Sparkles, Target, Trash2, Upload, X, Zap,
 } from "lucide-react";
 import type { Activity, Application, Match, Profile, ResumeDoc, Signal } from "@/lib/hq/types";
 import { ACCEPT } from "@/lib/hq/file-guard";
 import { TIERS } from "@/lib/hq/plans";
 import { checkLocally } from "./cv-local";
+import { BankTransfer, type PaymentRow } from "./bank-transfer";
 import { CvCheck } from "./cv-check";
 import { PlanBenefits } from "./benefits";
 import { LOOK, LockedFeature, PlanCard, PlanMatrix, PlanStrip, PlanTag, planOf, Tour, tourSeen, type PlanLimits } from "./plan-ui";
@@ -43,7 +44,7 @@ const VIEWS: { id: View; label: string; icon: typeof Home }[] = [
   { id: "profile", label: "My CV & profile", icon: FileText },
   { id: "agent", label: "3sixty settings", icon: Bot },
   { id: "perks", label: "Plan perks", icon: Compass },
-  { id: "billing", label: "Plan & billing", icon: CreditCard },
+  { id: "billing", label: "Plan & billing", icon: Landmark },
 ];
 const TITLES: Record<View, string> = {
   today: "Today", matches: "Your matches", applications: "Applications", resumes: "CV studio",
@@ -83,7 +84,7 @@ export default function Workspace({ initial }: { initial: Initial }) {
   const [view, setView] = useState<View>(VIEWS.some((x) => x.id === initial.view) || initial.view === "queue" || initial.view === "payments" ? (initial.view as View) : "today");
   const [me, setMe] = useState<Me | null>(null);
   const [activity, setActivity] = useState<Activity[]>([]);
-  const [toast, setToast] = useState(initial.upgraded ? "Payment received. Your plan is active." : initial.payment === "cancelled" ? "Checkout cancelled. You weren’t charged." : initial.payment === "failed" ? "That payment didn’t go through. You weren’t charged: try again or use another card." : initial.payment === "pending" ? "We’re confirming your payment with Flutterwave. Your plan switches on in a moment." : "");
+  const [toast, setToast] = useState(initial.upgraded ? "Payment received. Your plan is active." : initial.payment === "cancelled" ? "Checkout cancelled. You weren’t charged." : initial.payment === "failed" ? "That payment didn’t go through. Check your payment history before trying again." : initial.payment === "pending" ? "Your payment is awaiting confirmation." : "");
   const [menu, setMenu] = useState(false);
   const [openRole, setOpenRole] = useState<string | null>(initial.role ?? null);
   const [resumeId, setResumeId] = useState<string | null>(initial.id ?? null);
@@ -208,7 +209,7 @@ export default function Workspace({ initial }: { initial: Initial }) {
           )}
           {me.user.admin && (
             <button className={view === "payments" ? "on" : ""} onClick={() => go("payments")}>
-              <CreditCard />Payments{me.counts.payments_pending > 0 && <span className="count">{me.counts.payments_pending}</span>}
+              <Landmark />Payments{me.counts.payments_pending > 0 && <span className="count">{me.counts.payments_pending}</span>}
             </button>
           )}
           <a className="hq-gigs-link" data-tour="gigs" href="/gigs"><Megaphone /><span>Gig Desk<small>Free freelance gigs · last 12h</small></span><ArrowRight /></a>
@@ -1104,24 +1105,37 @@ function Perks({ me, say, go }: Pick<Common, "me" | "say" | "go">) {
 
 /* ── Billing ───────────────────────────────────────────────────────────── */
 type Tier = { id: string; name: string; price: number; tagline: string; featured?: boolean; benefits: string[] };
-type PaymentRow = { id: string; tier: string; amount: number; reference: string; status: "pending" | "confirmed" | "rejected"; created: number; decided: number | null; note: string };
 // Drop ?plan= from the address so a reload doesn't reopen checkout.
 const history_replace = () => window.history.replaceState(null, "", "/jobs?view=billing");
 function Billing({ me, say, autoPlan, go }: { me: Me; say: (m: string) => void; autoPlan?: string; go: Common["go"] }) {
   const [busy, setBusy] = useState("");
   const [history, setHistory] = useState<PaymentRow[]>([]);
+  const [selected, setSelected] = useState("");
+  const transferPanel = useRef<HTMLDivElement>(null);
+  const pending = history.filter(p => p.method === "grey" && p.status === "pending");
+  const payment = selected ? pending.find(p => p.id === selected) : pending[0];
   const t = me.trial;
-  useEffect(() => { api<{ payments: PaymentRow[] }>("payments").then((r) => setHistory(r.payments)).catch(() => {}); }, []);
-  // Every payment happens on Flutterwave's own secure page.
+  const load = useCallback(() => api<{ payments: PaymentRow[] }>("payments")
+    .then(result => setHistory(result.payments)), []);
+  useEffect(() => { load().catch(e => say(e.message)); }, [load, say, t.paidUntil]);
+  useEffect(() => {
+    if (!pending.length) return;
+    const timer = window.setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 12000);
+    return () => window.clearInterval(timer);
+  }, [load, pending.length]);
+  function openTransfer(id: string) {
+    setSelected(id);
+    requestAnimationFrame(() => transferPanel.current?.scrollIntoView({ block: "start" }));
+  }
   async function checkout(tier: Tier) {
     setBusy(tier.id);
     try {
-      const r = await api<{ link: string }>("billing/pay", { json: { tier: tier.id } });
-      window.location.assign(r.link);
+      const row = await api<PaymentRow>("billing/pay", { json: { tier: tier.id } });
+      setHistory(rows => [row, ...rows.filter(p => p.id !== row.id)]);
+      openTransfer(row.id);
     } catch (e) {
       say(e instanceof Error ? e.message : "Payments unavailable");
-      setBusy("");
-    }
+    } finally { setBusy(""); }
   }
   // Arriving from "Get Orbit/Full 360" on the landing page: go straight to checkout once.
   const autoStarted = useRef(false);
@@ -1134,8 +1148,8 @@ function Billing({ me, say, autoPlan, go }: { me: Me; say: (m: string) => void; 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoPlan]);
   return (
-    <div style={{ display: "grid", gap: 22 }}>
-      <div className="hq-hero-card" style={{ gridTemplateColumns: "1fr auto" }}>
+    <div className="hq-billing">
+      <div className="hq-hero-card">
         <div>
           <span className="hq-kicker">Current plan</span>
           <h2>{t.paid ? `3sixty ${t.tierName}` : t.active ? "Free trial" : "Trial ended"}</h2>
@@ -1145,10 +1159,10 @@ function Billing({ me, say, autoPlan, go }: { me: Me; say: (m: string) => void; 
                 : `3sixty is paused with ${fmt(me.counts.waiting)} matched roles waiting. Pick a plan to pick up where you left off.`}
           </p>
         </div>
-        <span className="hq-chip mint"><ShieldCheck style={{ width: 13 }} /> Secure card checkout by Flutterwave</span>
+        <span className="hq-chip mint"><Landmark style={{ width: 13 }} /> Bank transfer</span>
       </div>
       {(t.active || t.paid) && <button className="hq-btn sm" style={{ justifySelf: "start" }} onClick={() => go("perks")}><Compass /> See and use your {LOOK[planOf(t.plan)].perks.toLowerCase()}</button>}
-      <div className="hq-pricing" style={{ gridTemplateColumns: "repeat(3, 1fr)", maxWidth: "none", marginTop: 0 }}>
+      <div className="hq-pricing hq-pricing-3" style={{ marginTop: 0 }}>
         {(TIERS as Tier[]).map((tier) => (
           <div key={tier.id} className={"hq-plan" + (tier.featured ? " featured" : "")} style={t.plan === tier.id ? { borderColor: "var(--mint)" } : undefined}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
@@ -1160,20 +1174,22 @@ function Billing({ me, say, autoPlan, go }: { me: Me; say: (m: string) => void; 
             <small className="hq-plan-note">{tier.id === "hunter" ? "Includes your 10-day free trial" : "Paid from day one. No free trial."}</small>
             <ul>{tier.benefits.map((b) => <li key={b}><Check />{b}</li>)}</ul>
             <button className={"hq-btn" + (tier.featured ? " primary" : "")} onClick={() => checkout(tier)} disabled={!!busy || !me.features.billing}>
-              {busy === tier.id ? <LoaderCircle className="hq-spin" /> : <CreditCard />} {busy === tier.id ? "Opening secure checkout…" : t.plan === tier.id ? "Renew" : `Choose ${tier.name}`}
+              {busy === tier.id ? <LoaderCircle className="hq-spin" /> : <Landmark />} {busy === tier.id ? "Opening transfer…" : t.plan === tier.id ? "Renew" : `Choose ${tier.name}`}
             </button>
           </div>
         ))}
       </div>
-      <p style={{ fontSize: 13, color: "var(--muted)", margin: 0 }}>
-        {me.features.billing ? "You’ll pay on Flutterwave’s secure page: 3sixty never sees your card. Your plan switches on the moment the payment clears, and we remind you 3 days before it ends." : "Card payments aren’t switched on for this workspace yet."}
-      </p>
+      {payment && <div ref={transferPanel}>
+        <BankTransfer key={payment.id} payment={payment} tier={TIERS.find(tier => tier.id === payment.tier)?.name ?? payment.tier}
+          submit={async proof => { await api("billing/proof", { body: proof }); await load(); say("Transfer details received."); }} />
+      </div>}
       {history.length > 0 && (
         <section className="hq-panel">
           <div className="hq-panel-head"><h2>Payment history</h2></div>
           {history.map((p) => (
             <div key={p.id} className="hq-act" style={{ gridTemplateColumns: "1fr auto", cursor: "default" }}>
-              <div><b>${p.amount} · {p.tier[0].toUpperCase() + p.tier.slice(1)}</b><p>{new Date(p.created).toDateString()} · {p.reference}{p.note ? ` · ${p.note}` : ""}</p></div>
+              <div><b>${p.amount} · {TIERS.find(tier => tier.id === p.tier)?.name ?? p.tier}</b><p>{new Date(p.created).toDateString()} · {p.reference}{p.note ? ` · ${p.note}` : ""}</p>
+                {p.method === "grey" && p.status === "pending" && <button className="hq-btn sm" onClick={() => openTransfer(p.id)}>Transfer details</button>}</div>
               <span className={"hq-chip" + (p.status === "confirmed" ? " mint" : p.status === "rejected" ? " coral" : "")}>{p.status === "confirmed" ? "Paid" : p.status}</span>
             </div>
           ))}
@@ -1183,15 +1199,25 @@ function Billing({ me, say, autoPlan, go }: { me: Me; say: (m: string) => void; 
   );
 }
 
+type GreyDeposit = { reference: string; sender_name: string | null; amount: string; currency: string; created: number };
 type AdminPayment = PaymentRow & { user_name: string; user_email: string; decided_by: string | null };
 function PaymentsAdmin({ say, refresh }: { say: (m: string) => void; refresh: () => Promise<Me> }) {
   const [rows, setRows] = useState<AdminPayment[] | null>(null);
-  const load = useCallback(() => api<{ payments: AdminPayment[] }>("admin/payments").then((r) => setRows(r.payments)), []);
+  const [deposits, setDeposits] = useState<GreyDeposit[]>([]);
+  const load = useCallback(() => api<{ payments: AdminPayment[]; deposits: GreyDeposit[] }>("admin/payments")
+    .then(r => { setRows(r.payments); setDeposits(r.deposits); }), []);
   useEffect(() => { load().catch((e) => say(e.message)); }, [load, say]);
   async function act(p: AdminPayment, ok: boolean) {
     try {
-      if (ok) await api("admin/payment/confirm", { json: { id: p.id } });
-      else await api("admin/payment/reject", { json: { id: p.id, note: window.prompt("Reason shown to the customer (optional)") ?? "" } });
+      if (ok) {
+        const reference = p.method === "grey" ? window.prompt("Verify the deposit in Grey and enter its Grey transaction reference.") : "";
+        if (reference === null) return;
+        await api("admin/payment/confirm", { json: { id: p.id, reference } });
+      } else {
+        const note = window.prompt("Reason shown to the customer (optional)");
+        if (note === null) return;
+        await api("admin/payment/reject", { json: { id: p.id, note } });
+      }
       say(ok ? `Confirmed. ${p.user_name} is on ${p.tier}.` : "Marked as not received. The customer was told.");
       load(); refresh();
     } catch (e) { say(e instanceof Error ? e.message : "Failed"); }
@@ -1200,18 +1226,25 @@ function PaymentsAdmin({ say, refresh }: { say: (m: string) => void; refresh: ()
   const open = rows.filter((r) => r.status === "pending");
   return (
     <div style={{ display: "grid", gap: 18 }}>
-      <div className="hq-note">Card payments confirm automatically through Flutterwave. A payment only waits here if the customer left checkout or the webhook hasn’t arrived yet: check it in your Flutterwave dashboard (Transactions, search the reference) before confirming it by hand.</div>
+      <div className="hq-note">Matched Grey deposits confirm automatically. For a manual confirmation, check the payer, amount and transaction reference in Grey against the customer’s receipt.</div>
+      {deposits.length > 0 && <section className="hq-panel">
+        <div className="hq-panel-head"><h2>Unmatched Grey deposits</h2></div>
+        {deposits.map(d => <div className="hq-act" key={d.reference}><div><b>{d.currency} {d.amount} · {d.reference}</b>
+          <p>{d.sender_name || "Sender unavailable"} · {new Date(d.created).toLocaleDateString()}</p></div></div>)}
+      </section>}
       <section className="hq-panel">
         <div className="hq-panel-head"><h2>Waiting for confirmation</h2></div>
         {open.length ? open.map((p) => (
           <div key={p.id} className="hq-act" style={{ gridTemplateColumns: "1fr auto", cursor: "default" }}>
-            <div><b>{p.reference} · ${p.amount} · {p.tier}</b><p>{p.user_name} · {p.user_email} · requested {ago(p.created)} ago</p></div>
+            <div><b>{p.reference} · ${p.amount} · {p.tier}</b><p>{p.user_name} · {p.user_email} · requested {ago(p.created)} ago · {p.method === "grey" ? "Bank transfer" : "Legacy checkout"}</p>
+              {p.receipt_mime && <a className="hq-btn sm" href={`/api/hq/admin/payment/receipt?id=${encodeURIComponent(p.id)}`}><Download /> Screenshot</a>}
+              {p.claimed_reference && <p>Customer’s Grey reference · {p.claimed_reference}</p>}</div>
             <div style={{ display: "flex", gap: 8 }}>
               <button className="hq-btn primary sm" onClick={() => act(p, true)}><Check /> Payment received</button>
               <button className="hq-btn ghost sm" onClick={() => act(p, false)}>Not received</button>
             </div>
           </div>
-        )) : <div className="hq-empty"><CreditCard /><p>No payments waiting.</p></div>}
+        )) : <div className="hq-empty"><Landmark /><p>No payments waiting.</p></div>}
       </section>
       {rows.length > open.length && (
         <section className="hq-panel">

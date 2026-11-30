@@ -63,7 +63,7 @@ const FAQ: [string, string][] = [
   ["When will I see results?", "Matched roles arrive within minutes of uploading your CV, and your reviewed CV within a day. Interviews depend on your field and how many roles you act on. Most people need a few weeks of steady applications. We won’t promise you a job in a week; we’ll make sure you never miss the right openings."],
   ["What if my field is niche?", "During the trial 3sixty widens to good-but-not-perfect fits, and you can add target titles, locations and skills at any time. Every role is re-scored the moment you do."],
   ["Is there a free trial?", "Yes, on Launch: 10 days free with no card, up to 100 matched roles and one expert CV review. Orbit and Full 360 don’t have a trial: they start the day you pay, with everything included from day one."],
-  ["How do I pay?", "By card, on Flutterwave’s secure payment page. 3sixty never sees your card details. Plans run for 30 days, and we remind you before yours ends. Renew whenever you like, and new days are added to the end."],
+  ["How do I pay?", "Choose your plan, copy the US bank details and send a USD transfer with your payment reference. You can upload a screenshot from Plan & billing. Plans run for 30 days, and we remind you before yours ends. Renew whenever you like, and new days are added to the end."],
   ["Is my CV safe?", "Your file is checked for hidden scripts and macros on your own device before it’s uploaded, and again on our side. It’s only shared with an employer when you, or your autopilot rules, choose to apply. You can replace it any time."],
 ];
 
@@ -251,7 +251,7 @@ export default async function Landing() {
             <div data-reveal>
               <span className="hq-kicker">Pricing</span>
               <h2 className="hq-h2">Try Launch free. Go further when you’re ready.</h2>
-              <p className="hq-sub">Launch comes with a 10-day free trial, no card needed: up to 100 matched roles and one expert CV review. Orbit and Full 360 start the day you join. Pay by card, renew month to month.</p>
+              <p className="hq-sub">Launch comes with a 10-day free trial, no card needed: up to 100 matched roles and one expert CV review. Orbit and Full 360 start the day you join. Pay by bank transfer and renew when you like.</p>
             </div>
             <div className="hq-pricing hq-pricing-3" data-stagger>
               {TIERS.map((t) => (

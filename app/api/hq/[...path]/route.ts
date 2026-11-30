@@ -5,7 +5,8 @@ import {
 } from "@/lib/hq/auth";
 import { activity, applicationReady, apply, ensureRoles, runAgent, runAll, TRIAL_TARGET } from "@/lib/hq/agent";
 import { aiEnabled, aiProfile, aiResume } from "@/lib/hq/ai";
-import { confirmPayment, myPayments, PaymentError, paymentQueue, paymentsEnabled, rejectPayment, requestPayment } from "@/lib/hq/payments";
+import { saveTransferProof, unmatchedDeposits } from "@/lib/hq/grey";
+import { confirmPayment, myPayments, PaymentError, paymentQueue, rejectPayment, requestPayment } from "@/lib/hq/payments";
 import { readable } from "@/lib/hq/cv-text";
 import { intake, IntakeError, safeName } from "@/lib/hq/cv-intake";
 import { benefits, cancelReview, claim, deliver, deliverNote, deliverStudio, requestPrep, type Kind, isReviewer, listReviews, queue, renderCv, REVIEW_HOURS, ReviewError, reviewFile, saveDraft, studio, submitReview, version } from "@/lib/hq/reviews";
@@ -129,7 +130,7 @@ async function GETroute(req: Request, path: string[], db: Database) {
       daily: trialState(user, now).paid ? trialState(user, now).limits.matchesPerDay : 10,
       counts: c,
       world: await discoveryStats(db),
-      features: { ai: aiEnabled(), mail: mailEnabled(), billing: paymentsEnabled() },
+      features: { ai: aiEnabled(), mail: mailEnabled(), billing: true },
       verify: { verified: user.email_verified > 0, needed: wantsElevation(user) },
     });
   }
@@ -200,7 +201,15 @@ async function GETroute(req: Request, path: string[], db: Database) {
   if (route === "payments") return json({ payments: await myPayments(db, user) });
   if (route === "admin/payments") {
     if (!isAdmin(user)) throw new HttpError(403, "Admins only");
-    return json({ payments: await paymentQueue(db) });
+    const [payments, deposits] = await Promise.all([paymentQueue(db), unmatchedDeposits(db)]);
+    return json({ payments, deposits });
+  }
+  if (route === "admin/payment/receipt") {
+    if (!isAdmin(user)) throw new HttpError(403, "Admins only");
+    const [p] = await db`SELECT receipt_mime,encode(receipt,'base64') AS data FROM hq_payments
+      WHERE id=${url.searchParams.get("id")} AND receipt_mime IS NOT NULL`;
+    if (!p) throw new HttpError(404, "Receipt not found");
+    return download(Buffer.from(p.data, "base64"), "transfer-receipt." + p.receipt_mime.split("/")[1], p.receipt_mime);
   }
   if (route === "review/file") {
     const w = url.searchParams.get("which");
@@ -327,7 +336,7 @@ async function POSTroute(req: Request, path: string[], db: Database) {
   };
   const LIMITS: Record<string, [number, number]> = {
     "gigs/search": [30, 10], "jobs/check": [30, 10], "agent/run": [12, 10], cv: [10, 60], "gigs/cv": [10, 60], "cover-letter": [10, 60],
-    review: [10, 60], "billing/pay": [10, 60], resume: [20, 60], apply: [60, 60], "signals/scan": [10, 60], "auth/verify/send": [3, 60],
+    review: [10, 60], "billing/pay": [10, 60], "billing/proof": [12, 60], resume: [20, 60], apply: [60, 60], "signals/scan": [10, 60], "auth/verify/send": [3, 60],
   };
   if (LIMITS[route]) await limit(route, ...LIMITS[route]);
   if (route === "auth/verify/send") {
@@ -536,12 +545,18 @@ async function POSTroute(req: Request, path: string[], db: Database) {
   }
   if (route === "billing/pay") {
     const v = await body(req);
-    return json(await requestPayment(db, user, str(v.tier, 20, 1), (process.env.APP_URL || url.origin).replace(/\/$/, "")));
+    return json(await requestPayment(db, user, str(v.tier, 20, 1)));
+  }
+  if (route === "billing/proof") {
+    const form = await req.formData().catch(() => null);
+    if (!form) throw new HttpError(400, "Invalid upload");
+    await saveTransferProof(db, user.id, form);
+    return json({ ok: true });
   }
   if (route === "admin/payment/confirm") {
     if (!isAdmin(user)) throw new HttpError(403, "Admins only");
     const v = await body(req);
-    return json(await confirmPayment(db, user, str(v.id, 64, 1)));
+    return json(await confirmPayment(db, user, str(v.id, 64, 1), str(v.reference ?? "", 200)));
   }
   if (route === "admin/payment/reject") {
     if (!isAdmin(user)) throw new HttpError(403, "Admins only");

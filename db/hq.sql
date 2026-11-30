@@ -387,4 +387,27 @@ ALTER TABLE hq_bans ENABLE ROW LEVEL SECURITY
 ;
 ALTER TABLE hq_settings ENABLE ROW LEVEL SECURITY
 ;
-ALTER TABLE hq_verify ENABLE ROW LEVEL SECURITY
+ALTER TABLE hq_verify ENABLE ROW LEVEL SECURITY;
+
+-- Existing checkout records were issued through Flutterwave.
+ALTER TABLE hq_payments ADD COLUMN IF NOT EXISTS method text NOT NULL DEFAULT 'flutterwave';
+ALTER TABLE hq_payments ADD COLUMN IF NOT EXISTS receipt bytea;
+ALTER TABLE hq_payments ADD COLUMN IF NOT EXISTS receipt_mime text;
+ALTER TABLE hq_payments ADD COLUMN IF NOT EXISTS claimed_reference text;
+ALTER TABLE hq_payments ADD COLUMN IF NOT EXISTS claimed_last4 text;
+ALTER TABLE hq_payments ADD COLUMN IF NOT EXISTS grey_reference text UNIQUE;
+CREATE UNIQUE INDEX IF NOT EXISTS hq_pending_transfer ON hq_payments(user_id,tier)
+  WHERE method='grey' AND status='pending';
+
+CREATE TABLE IF NOT EXISTS hq_grey_deposits (
+  transaction_id text PRIMARY KEY,
+  reference text UNIQUE NOT NULL,
+  client_reference text,
+  amount numeric NOT NULL,
+  source_currency text NOT NULL,
+  currency text NOT NULL,
+  sender_name text,
+  sender_last4 text,
+  created bigint NOT NULL
+);
+ALTER TABLE hq_grey_deposits ENABLE ROW LEVEL SECURITY;

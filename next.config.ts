@@ -44,6 +44,15 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  async rewrites() {
+    return {
+      beforeFiles: [{
+        source: "/", has: [{ type: "header", key: "x-webhook-signature" }], destination: "/api/grey",
+      }],
+      afterFiles: [],
+      fallback: [],
+    };
+  },
   async redirects() {
     return [
       { source: "/app", destination: "/jobs", permanent: true },

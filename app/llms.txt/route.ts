@@ -20,7 +20,7 @@ Key facts:
 - CV reviews are done by real people, built only from the candidate's real experience. Nothing is invented.
 - Free trial: 10 days on the Launch plan, no card, up to 100 matched roles and one expert CV review.
 - Plans (USD, per 30 days): ${TIERS.map((t) => `${t.name} $${t.price} (${t.tagline.toLowerCase()})`).join("; ")}. Orbit and Full 360 have no trial.
-- Payment by card on a secure hosted checkout; 3sixty never sees card details.
+- Paid plans accept USD bank transfers. Customers can copy the account details and upload a payment screenshot in Plan & billing.
 - Free tool, no account needed: ATS CV checker at ${abs(CHECKER)}
 
 ## Free tools
