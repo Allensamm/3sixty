@@ -874,8 +874,5 @@
 .hq-transfer dl > div { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .hq-transfer dt { color: var(--muted); }
 .hq-transfer dd { display: flex; align-items: center; gap: 8px; margin: 0; font-variant-numeric: tabular-nums; }
-.hq-transfer form, .hq-transfer details label { display: grid; gap: 8px; }
-.hq-transfer summary { cursor: pointer; }
-.hq-transfer details { margin: 8px 0; }
-.hq-transfer details label { margin-top: 8px; }
+.hq-transfer form { display: grid; gap: 8px; }
 .hq-transfer .hq-btn { justify-self: start; }

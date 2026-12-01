@@ -4,7 +4,7 @@ import { Check, Copy, Upload } from "lucide-react";
 
 export type PaymentRow = {
   id: string; tier: string; amount: number; reference: string; status: "pending" | "confirmed" | "rejected";
-  method: string; receipt_mime: string | null; claimed_reference: string | null;
+  method: string; receipt_mime: string | null;
   created: number; decided: number | null; note: string;
 };
 
@@ -15,10 +15,6 @@ export function BankTransfer({ payment, tier, submit }: {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [reference, setReference] = useState("");
-  const [last4, setLast4] = useState("");
-  const hasClaim = !!reference.trim() || !!last4;
-  const completeClaim = !!reference.trim() && last4.length === 4;
   const details = [
     ["Account holder", "Join2getherwork Limited"],
     ["Routing number", "101019644"],
@@ -44,8 +40,8 @@ export function BankTransfer({ payment, tier, submit }: {
     try {
       await submit(data);
       form.reset();
-      setFile(null); setReference(""); setLast4("");
-      setMessage("Transfer details saved. You can check the status in payment history.");
+      setFile(null);
+      setMessage("Screenshot uploaded. You can check the status in payment history.");
     } catch (error) { setMessage(error instanceof Error ? error.message : "Upload failed. Please try again."); }
     finally { setSaving(false); }
   }
@@ -72,15 +68,8 @@ export function BankTransfer({ payment, tier, submit }: {
           } else { setFile(next); setMessage(""); }
         }} />
       <small>{payment.receipt_mime ? "Screenshot received. " : ""}PNG, JPEG or WebP up to 4 MB. Only the 3sixty payments team can download it.</small>
-      <details><summary>Have a Grey transaction reference?</summary>
-        <p>If your receipt includes Grey’s reference, these details can match your deposit automatically.</p>
-        <label>Grey transaction reference<input className="hq-input" name="reference" value={reference} maxLength={200}
-          onChange={e => setReference(e.target.value)} placeholder={payment.claimed_reference || undefined} /></label>
-        <label>Last four digits of the sending account<input className="hq-input" name="last4" value={last4}
-          inputMode="numeric" maxLength={4} onChange={e => setLast4(e.target.value.replace(/\D/g, ""))} /></label>
-      </details>
-      <button className="hq-btn primary" disabled={saving || (!file && !completeClaim) || (hasClaim && !completeClaim)}>
-        <Upload />{saving ? "Saving…" : "Submit transfer details"}
+      <button className="hq-btn primary" disabled={saving || !file}>
+        <Upload />{saving ? "Uploading…" : "Upload screenshot"}
       </button>
     </form>
     <p role="status" aria-live="polite">{message}</p>

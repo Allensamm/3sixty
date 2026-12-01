@@ -1181,7 +1181,7 @@ function Billing({ me, say, autoPlan, go }: { me: Me; say: (m: string) => void; 
       </div>
       {payment && <div ref={transferPanel}>
         <BankTransfer key={payment.id} payment={payment} tier={TIERS.find(tier => tier.id === payment.tier)?.name ?? payment.tier}
-          submit={async proof => { await api("billing/proof", { body: proof }); await load(); say("Transfer details received."); }} />
+          submit={async proof => { await api("billing/proof", { body: proof }); await load(); say("Payment screenshot received."); }} />
       </div>}
       {history.length > 0 && (
         <section className="hq-panel">
@@ -1200,7 +1200,7 @@ function Billing({ me, say, autoPlan, go }: { me: Me; say: (m: string) => void; 
 }
 
 type GreyDeposit = { reference: string; sender_name: string | null; amount: string; currency: string; created: number };
-type AdminPayment = PaymentRow & { user_name: string; user_email: string; decided_by: string | null };
+type AdminPayment = PaymentRow & { claimed_reference: string | null; user_name: string; user_email: string; decided_by: string | null };
 function PaymentsAdmin({ say, refresh }: { say: (m: string) => void; refresh: () => Promise<Me> }) {
   const [rows, setRows] = useState<AdminPayment[] | null>(null);
   const [deposits, setDeposits] = useState<GreyDeposit[]>([]);

@@ -47,6 +47,6 @@ On a fresh database, the first CV upload triggers a scan of the boards (about 30
 
 Run `npm run db:migrate` before deploying the bank checkout. Set `GREY_WEBHOOK_SECRET` in Vercel to the secret saved for the webhook in Grey Business. Subscribe to `transaction.received`. The endpoint is `https://3sixty-seven.vercel.app/api/grey`. The existing homepage webhook URL also accepts signed deliveries. Ordinary homepage visits open the landing page.
 
-3sixty verifies Grey’s signature over the raw body and checks the completed USD deposit against the order amount. If Grey includes the checkout reference, a matching pending order activates automatically. When deposits omit that reference, a customer with Grey’s transaction reference can supply it and the sending account’s last four digits. The signed deposit must match both. Either the deposit or those details can arrive first.
+3sixty verifies Grey’s signature over the raw body and checks the completed USD deposit against the order amount. If Grey includes the checkout reference, a matching pending order activates automatically. Transfers without a matching checkout reference go to the admin payment queue.
 
 Customers can also upload a private screenshot. For an unmatched payment, open Payments, compare the receipt with the actual deposit in Grey, and enter Grey’s transaction reference when confirming. A deposit can fund one order. Keep the old Flutterwave verification keys available while previous card checkouts are still settling.

@@ -11,8 +11,7 @@ export function validGreySignature(raw: Uint8Array, header: string | null, secre
 
 const field = (value: unknown) => typeof value === "string" && value.trim().length <= 200 ? value.trim() : "";
 
-// Run after either the webhook or a customer's receipt details arrive. Only a signed
-// deposit can activate a plan. A bank memo is not guaranteed to reach Grey.
+// Older pending orders may already carry a customer's reference and account digits.
 export async function reconcileDeposit(db: Database, reference: string) {
   const matches = await db`SELECT p.id FROM hq_grey_deposits d JOIN hq_payments p ON
     (CASE WHEN d.client_reference IS NOT NULL THEN d.client_reference=p.reference
@@ -54,26 +53,15 @@ export const unmatchedDeposits = (db: Database) => db`SELECT d.reference,d.amoun
 
 export async function saveTransferProof(db: Database, userId: string, form: FormData) {
   const id = field(form.get("id"));
-  const reference = field(form.get("reference")).toUpperCase();
-  const last4 = field(form.get("last4"));
-  if ((!reference && last4) || (reference && !/^\d{4}$/.test(last4)))
-    throw new PaymentError(400, "Provide both the Grey transaction reference and the last four digits of the sending account");
   const file = form.get("receipt");
-  let data: string | null = null, mime: string | null = null;
-  if (file instanceof File && file.size) {
-    if (file.size > 4 * 1024 * 1024) throw new PaymentError(413, "Choose an image under 4 MB");
-    const bytes = Buffer.from(await file.arrayBuffer());
-    const verdict = inspect(bytes, file.name);
-    if (!verdict.ok || !verdict.image) throw new PaymentError(400, "Choose a PNG, JPEG or WebP screenshot");
-    data = bytes.toString("base64");
-    mime = verdict.mime;
-  }
-  if (!data && !reference) throw new PaymentError(400, "Choose a screenshot or enter your Grey transfer details");
-  const [payment] = await db`UPDATE hq_payments SET receipt=COALESCE(decode(${data},'base64'),receipt),
-    receipt_mime=COALESCE(${mime},receipt_mime),claimed_reference=COALESCE(${reference || null},claimed_reference),
-    claimed_last4=COALESCE(${last4 || null},claimed_last4)
+  if (!(file instanceof File) || !file.size) throw new PaymentError(400, "Choose a payment screenshot");
+  if (file.size > 4 * 1024 * 1024) throw new PaymentError(413, "Choose an image up to 4 MB");
+  const bytes = Buffer.from(await file.arrayBuffer());
+  const verdict = inspect(bytes, file.name);
+  if (!verdict.ok || !verdict.image) throw new PaymentError(400, "Choose a PNG, JPEG or WebP screenshot");
+  const [payment] = await db`UPDATE hq_payments SET receipt=decode(${bytes.toString("base64")},'base64'),
+    receipt_mime=${verdict.mime}
     WHERE id=${id} AND user_id=${userId} AND method='grey' AND status='pending'
-    RETURNING claimed_reference`;
+    RETURNING id`;
   if (!payment) throw new PaymentError(409, "This transfer is no longer pending");
-  if (payment.claimed_reference) await reconcileDeposit(db, payment.claimed_reference);
 }
