@@ -22,7 +22,7 @@ export async function overview(db: Database) {
     (SELECT COUNT(*) FROM hq_reviews WHERE status='delivered' AND delivered>${now - 30 * day}) AS reviews_done_30d,
     (SELECT COUNT(*) FROM hq_applications) AS applications,
     (SELECT COUNT(*) FROM hq_matches WHERE delivered IS NOT NULL) AS matches`;
-  const tiers = await db`SELECT plan_tier, COUNT(*) AS n FROM hq_users WHERE plan_until>${now} GROUP BY plan_tier`;
+  const tiers = await db`SELECT CASE WHEN plan_tier='executive' THEN 'headhunter' ELSE plan_tier END AS plan_tier, COUNT(*) AS n FROM hq_users WHERE plan_until>${now} GROUP BY 1`;
   const mrr = (tiers as unknown as { plan_tier: string; n: number }[]).reduce((a, t) => a + (TIERS.find((x) => x.id === t.plan_tier)?.price ?? 0) * Number(t.n), 0);
   // Daily sign-ups and sign-ins, last 14 days (UTC days).
   const start = now - 14 * day;

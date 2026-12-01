@@ -36,7 +36,7 @@ type Detail = {
 };
 
 const planOf = (u: { plan_tier: string | null; plan_until: number; trial_ends?: number }, now: number) =>
-  u.plan_until > now ? { label: (u.plan_tier ?? "paid")[0].toUpperCase() + (u.plan_tier ?? "paid").slice(1), cls: "mint" }
+  u.plan_until > now ? { label: TIER_LABEL[u.plan_tier ?? ""] ?? "Paid", cls: "mint" }
     : (u.trial_ends ?? 0) > now ? { label: "Trial", cls: "violet" } : { label: "Expired", cls: "" };
 const online = (t: number, now: number) => now - t < 5 * 60_000;
 
@@ -138,7 +138,7 @@ function OverviewTab({ openUser, go }: { openUser: (id: string) => void; go: (t:
               <time>{ago(l.at)} ago</time>
             </button>
           )) : <p className="ad-empty">No sign-ins recorded yet. They appear here from now on.</p>}
-          <small className="ad-foot">Plans: {d.tiers.length ? d.tiers.map((t) => `${t.plan_tier} ${t.n}`).join(" · ") : "no paid plans yet"}</small>
+          <small className="ad-foot">Plans: {d.tiers.length ? d.tiers.map((t) => `${TIER_LABEL[t.plan_tier] ?? t.plan_tier} ${t.n}`).join(" · ") : "no paid plans yet"}</small>
         </section>
       </div>
     </>
@@ -289,7 +289,7 @@ function SecurityTab({ now }: { now: number }) {
 }
 
 const KIND_LABEL = { cv: "CV review", tailor: "Tailor for a job", linkedin: "LinkedIn review", call: "1:1 career call", prep: "Interview prep" } as const;
-const TIER_LABEL: Record<string, string> = { hunter: "Launch", headhunter: "Orbit", executive: "Full 360" };
+const TIER_LABEL: Record<string, string> = { hunter: "Launch", headhunter: "Orbit", executive: "Orbit" };
 
 function NoteDrawer({ r, close, done }: { r: QueueRow; close: () => void; done: () => void }) {
   const [note, setNote] = useState("");

@@ -74,7 +74,7 @@ export async function benefits(db: Database, user: User) {
   };
   const hours: Record<Kind, number> = { cv: L.reviewHours, tailor: L.reviewHours, linkedin: L.reviewHours <= 12 ? 24 : 48, call: 72, prep: 24 };
   return { active: t.active, tier: t.tierName, rewrite: L.linkedinRewrite,
-    items: (Object.keys(KINDS) as Kind[]).map((k) => ({ kind: k, label: KINDS[k].label, used: used(k), allowed: allow[k], unlimited: allow[k] >= 1000 || (k === "cv" && L.reviewsPerMonth >= 1000), hours: hours[k] })) };
+    items: (["cv", "tailor", "linkedin"] as const).map((k) => ({ kind: k, label: KINDS[k].label, used: used(k), allowed: allow[k], unlimited: allow[k] >= 1000 || (k === "cv" && L.reviewsPerMonth >= 1000), hours: hours[k] })) };
 }
 
 export async function submitReview(db: Database, user: User, file: Intake | null, targetRole: string, notes: string,
@@ -83,7 +83,8 @@ export async function submitReview(db: Database, user: User, file: Intake | null
   const t = trialState(user);
   if (!t.active) throw new ReviewError(402, "Your plan has ended. Renew to use expert services.");
   const b = await benefits(db, user);
-  const item = b.items.find((i) => i.kind === kind)!;
+  const item = b.items.find((i) => i.kind === kind);
+  if (!item) throw new ReviewError(400, "This service is no longer offered.");
   if (item.allowed <= 0)
     throw new ReviewError(402, kind === "cv" ? "Your trial includes one expert review. Choose a plan for more." : `${KINDS[kind].label} isn’t included in ${t.tierName}. Upgrade to add it.`);
   if (!item.unlimited && item.used >= item.allowed)

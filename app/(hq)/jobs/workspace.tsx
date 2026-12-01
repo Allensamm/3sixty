@@ -1058,7 +1058,7 @@ function AgentSettings({ me, refresh, say, runAgent, running }: Omit<Common, "go
         <div className="hq-panel-head"><Bot style={{ width: 17, color: "var(--mint)" }} /><h2>Autopilot</h2></div>
         <div className="hq-toggle"><div><b>Apply for me automatically</b><p>Each day 3sixty prepares tailored cover letters for your strongest new matches. Where the employer takes email applications, it can send them for you.</p></div><button className={"hq-switch" + (s.autopilot ? " on" : "")} aria-pressed={s.autopilot} aria-label="Autopilot" onClick={() => save({ autopilot: !s.autopilot })} /></div>
         <div className="hq-toggle"><div><b>Only roles scoring at least</b><p>3sixty won’t touch anything below this match score.</p></div><div className="hq-range"><input type="range" min={60} max={98} value={s.autopilot_min} onChange={(e) => setS({ ...s, autopilot_min: +e.target.value })} onMouseUp={() => save({ autopilot_min: s.autopilot_min })} onTouchEnd={() => save({ autopilot_min: s.autopilot_min })} onKeyUp={() => save({ autopilot_min: s.autopilot_min })} /><b>{s.autopilot_min}%</b></div></div>
-        <div className="hq-toggle"><div><b>Daily application limit</b><p>Quality over volume. Your plan allows up to {me.trial.limits?.autopilotPerDay ?? 5} a day{(me.trial.limits?.autopilotPerDay ?? 0) < 25 ? ` (Full 360: 25)` : ""}.</p></div><div className="hq-range"><input type="range" min={1} max={Math.max(1, me.trial.limits?.autopilotPerDay ?? 5)} value={Math.min(s.daily_cap, me.trial.limits?.autopilotPerDay ?? 5)} onChange={(e) => setS({ ...s, daily_cap: +e.target.value })} onMouseUp={() => save({ daily_cap: s.daily_cap })} onTouchEnd={() => save({ daily_cap: s.daily_cap })} onKeyUp={() => save({ daily_cap: s.daily_cap })} /><b>{Math.min(s.daily_cap, me.trial.limits?.autopilotPerDay ?? 5)}/day</b></div></div>
+        <div className="hq-toggle"><div><b>Daily application limit</b><p>Quality over volume. Your plan allows up to {me.trial.limits?.autopilotPerDay ?? 5} a day{(me.trial.limits?.autopilotPerDay ?? 0) < 25 ? ` (Orbit: 25)` : ""}.</p></div><div className="hq-range"><input type="range" min={1} max={Math.max(1, me.trial.limits?.autopilotPerDay ?? 5)} value={Math.min(s.daily_cap, me.trial.limits?.autopilotPerDay ?? 5)} onChange={(e) => setS({ ...s, daily_cap: +e.target.value })} onMouseUp={() => save({ daily_cap: s.daily_cap })} onTouchEnd={() => save({ daily_cap: s.daily_cap })} onKeyUp={() => save({ daily_cap: s.daily_cap })} /><b>{Math.min(s.daily_cap, me.trial.limits?.autopilotPerDay ?? 5)}/day</b></div></div>
         <div className="hq-toggle"><div><b>Send email applications on my behalf</b><p>{me.features.mail ? `When a posting lists an application email, 3sixty sends your cover letter and CV from 3sixty with replies going to ${me.user.email}.` : "Email sending isn’t configured on this workspace yet, so applications are prepared for you to submit."}</p></div><button className={"hq-switch" + (s.email_apply ? " on" : "")} aria-pressed={s.email_apply} aria-label="Email applications" disabled={!me.features.mail} onClick={() => save({ email_apply: !s.email_apply })} /></div>
       </section>
       <section className="hq-panel">
@@ -1085,9 +1085,8 @@ function Perks({ me, say, go }: Pick<Common, "me" | "say" | "go">) {
   const plan = planOf(me.trial.plan);
   const head: Record<string, [string, string]> = {
     trial: ["Your Launch trial", "One expert CV review is included in your trial. Here’s what each plan adds when you’re ready."],
-    hunter: ["Your Launch perks", "Your monthly expert review lives here. Orbit and Full 360 add tailoring by 3sixty, LinkedIn help, a career call and interview prep."],
-    headhunter: ["Your Orbit perks", "Two expert reviews, CVs tailored by 3sixty for two jobs and a LinkedIn review, every 30 days."],
-    executive: ["Your Full 360 concierge", "Unlimited expert reviews in 12 hours, five CVs tailored by 3sixty, LinkedIn review and rewrite, a monthly 1:1 call and prep notes for every interview."],
+    hunter: ["Your Launch perks", "Your monthly expert review lives here. Orbit adds CV tailoring and LinkedIn profile rewrites."],
+    headhunter: ["Your Orbit perks", "Unlimited expert reviews, five tailored CVs and a LinkedIn review and rewrite, every 30 days."],
     expired: ["Plans", "Pick a plan to switch 3sixty back on."],
   };
   return (
@@ -1137,10 +1136,10 @@ function Billing({ me, say, autoPlan, go }: { me: Me; say: (m: string) => void; 
       say(e instanceof Error ? e.message : "Payments unavailable");
     } finally { setBusy(""); }
   }
-  // Arriving from "Get Orbit/Full 360" on the landing page: go straight to checkout once.
+  // Arriving from "Get Orbit" on the landing page: go straight to checkout once.
   const autoStarted = useRef(false);
   useEffect(() => {
-    const tier = (TIERS as Tier[]).find((x) => x.id === autoPlan);
+    const tier = (TIERS as Tier[]).find((x) => x.id === (autoPlan === "executive" ? "headhunter" : autoPlan));
     if (!tier || autoStarted.current || !me.features.billing || (t.paid && t.plan === tier.id)) return;
     autoStarted.current = true;
     history_replace();
@@ -1162,7 +1161,7 @@ function Billing({ me, say, autoPlan, go }: { me: Me; say: (m: string) => void; 
         <span className="hq-chip mint"><Landmark style={{ width: 13 }} /> Bank transfer</span>
       </div>
       {(t.active || t.paid) && <button className="hq-btn sm" style={{ justifySelf: "start" }} onClick={() => go("perks")}><Compass /> See and use your {LOOK[planOf(t.plan)].perks.toLowerCase()}</button>}
-      <div className="hq-pricing hq-pricing-3" style={{ marginTop: 0 }}>
+      <div className="hq-pricing" style={{ marginTop: 0 }}>
         {(TIERS as Tier[]).map((tier) => (
           <div key={tier.id} className={"hq-plan" + (tier.featured ? " featured" : "")} style={t.plan === tier.id ? { borderColor: "var(--mint)" } : undefined}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>

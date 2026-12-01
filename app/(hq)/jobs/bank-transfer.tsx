@@ -15,6 +15,7 @@ export function BankTransfer({ payment, tier, submit }: {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const retired = payment.tier === "executive";
   const details = [
     ["Account holder", "Join2getherwork Limited"],
     ["Routing number", "101019644"],
@@ -47,17 +48,17 @@ export function BankTransfer({ payment, tier, submit }: {
   }
   return <section className="hq-panel hq-transfer" aria-labelledby="transfer-title">
     <header><span className="hq-kicker">US bank transfer</span>
-      <h2 id="transfer-title">Pay ${payment.amount} for {tier}</h2>
-      <p>Send USD to this account and include your transfer memo so we can match your payment.</p>
+      <h2 id="transfer-title">{retired ? "Previous Full 360 transfer" : `Pay $${payment.amount} for ${tier}`}</h2>
+      <p>{retired ? "Already sent this transfer? Upload your screenshot below. For a new payment, choose Orbit at $100." : "Send USD to this account and include your transfer memo so we can match your payment."}</p>
     </header>
-    <dl>{details.map(([label, value]) => <div key={label}>
+    {!retired && <dl>{details.map(([label, value]) => <div key={label}>
       <dt>{label}</dt><dd><span>{value}</span>
         <button type="button" className="hq-icon-btn" aria-label={`Copy ${label.toLowerCase()}`}
           title={`Copy ${label.toLowerCase()}`} onClick={() => copy(label, value)}>
           {copied === label ? <Check /> : <Copy />}
         </button>
       </dd>
-    </div>)}</dl>
+    </div>)}</dl>}
     <form onSubmit={save}>
       <label className="hq-label" htmlFor="bank-receipt">{payment.receipt_mime ? "Replace payment screenshot" : "Upload payment screenshot"}</label>
       <input className="hq-input" id="bank-receipt" type="file" name="receipt" accept="image/png,image/jpeg,image/webp"

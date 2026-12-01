@@ -53,15 +53,15 @@ export const PAGES: Page[] = [
     title: "Expert CV review by real people, back in 12 to 48 hours",
     metaTitle: "Expert CV Review Service by Real People | 3sixty",
     description: "Real CV experts rework your CV for the roles you want: ATS-safe layout, the right keywords and results-led bullets. Built from your real experience.",
-    answer: "An expert CV review is a rewrite of your CV by a person who reads CVs for a living. With 3sixty you send your CV and your target roles, and an expert returns an ATS-friendly version with stronger, results-led bullet points and notes on what changed, within 48 hours on Launch, 24 on Orbit and 12 on Full 360.",
+    answer: "An expert CV review is a rewrite of your CV by a person who reads CVs for a living. With 3sixty you send your CV and your target roles, and an expert returns an ATS-friendly version with stronger, results-led bullet points and notes on what changed, within 48 hours on Launch and 12 on Orbit.",
     sections: [
       { h: "What the expert changes", list: ["Structure: a single-column, ATS-safe layout with standard section headings.", "Keywords: the skills and titles your target roles ask for, used where they are true for you.", "Bullets: rewritten as action → result, with numbers where you have them.", "Summary: three or four lines that say who you are and what you want next.", "Length and focus: older or irrelevant detail trimmed so the important parts are read."] },
       { h: "Nothing is invented", p: ["Your expert only uses what is in your CV and what you tell them. Interviews and reference checks test every line, so a CV that overstates you costs you later. If something is missing, you get a note asking for it rather than a made-up claim."] },
-      { h: "What you get back", p: ["A Word file and a PDF, plus notes explaining each change. You can request another review the next month, or ask 3sixty to tailor your CV for a specific job on Orbit and Full 360."] },
+      { h: "What you get back", p: ["A Word file and a PDF, plus notes explaining each change. You can request another review the next month, or ask 3sixty to tailor your CV for a specific job on Orbit."] },
     ],
     faqs: [
       ["Is the review done by AI?", "No. Software finds and scores roles; the CV review is done by a person. They use tools to check ATS readability and keywords, but the writing and judgement are human."],
-      ["How many reviews do I get?", "One a month on Launch (including during the free trial), two on Orbit, and as many as you need on Full 360."],
+      ["How many reviews do I get?", "One a month on Launch (including during the free trial) and as many as you need on Orbit."],
       ["Will my CV pass ATS after the review?", "It will be in a format ATS software reads reliably and use the keywords your target roles ask for. No one can promise a specific employer’s ATS ranks you first, but these are the factors it ranks on."],
     ],
     related: ["/features/ats-cv-check", "/guides/ats-friendly-cv-format", "/guides/how-to-write-cv-bullet-points-with-results", "/compare/cv-writing-service-vs-ai-cv-builder"],
@@ -74,8 +74,8 @@ export const PAGES: Page[] = [
     answer: "Auto-apply sends applications for you. 3sixty’s autopilot only acts on your strongest matches, writes a cover letter tailored to each posting, and stays within a daily limit. When an employer accepts applications by email it sends them; when they require their own form, everything is prepared so you submit in one click.",
     sections: [
       { h: "Quality before volume", p: ["Mass auto-apply tools send the same CV to hundreds of roles, and most of those applications are ignored. 3sixty applies only where your fit is strong, and every application carries a cover letter written for that posting."] },
-      { h: "Limits you control", list: ["Autopilot is off until you turn it on.", "Daily limits by plan: 5 applications on Launch, 15 on Orbit, 25 on Full 360.", "Set a minimum match score, so only your strongest fits are applied for.", "Every application is logged in your tracker, with the letter that was sent."] },
-      { h: "Replies come to you", p: ["Applications go out with your contact details, so employers reply to you directly. Mark a role as ‘Interview’ and, on Full 360, interview prep notes are prepared automatically."] },
+      { h: "Limits you control", list: ["Autopilot is off until you turn it on.", "Daily limits by plan: 5 applications on Launch and 25 on Orbit.", "Set a minimum match score, so only your strongest fits are applied for.", "Every application is logged in your tracker, with the letter that was sent."] },
+      { h: "Replies come to you", p: ["Applications go out with your contact details, so employers reply to you directly."] },
     ],
     faqs: [
       ["Will employers know an application was automated?", "Each application is a tailored cover letter and your CV, the same as one you would write yourself. Nothing marks it as automated."],

@@ -138,7 +138,7 @@ export async function runAgent(db: Database, user: User, opts: { rescore?: boole
   const quota = allowance(user, counts.total, counts.today, now);
   let delivered: { role_id: string; score: number; title: string; company: string }[] = [];
   // The plan sets how many a day (the trial is paced to 100 over 10 days).
-  // Full 360 has no daily cap, so each of its sweeps can deliver more.
+  // Orbit has no daily cap, so each of its sweeps can deliver more.
   if (quota > 0) delivered = await deliverVerified(db, user.id, profile, quota, now, trialState(user, now).limits.priority >= 3 ? 150 : MAX_PER_RUN);
   if (delivered.length) {
     delivered.sort((a, b) => b.score - a.score);
@@ -239,7 +239,7 @@ export async function runAll(db: Database, budgetMs = 270_000) {
   // Higher plans go first in every sweep ("swept with priority" / "first in line").
   const users = (await db`SELECT u.* FROM hq_users u JOIN hq_profiles p ON p.user_id=u.id
     WHERE (u.plan_until>${started} OR u.trial_ends>${started})
-    ORDER BY CASE WHEN u.plan_until>${started} THEN CASE u.plan_tier WHEN 'executive' THEN 3 WHEN 'headhunter' THEN 2 ELSE 1 END ELSE 0 END DESC, u.agent_run
+    ORDER BY CASE WHEN u.plan_until>${started} THEN CASE u.plan_tier WHEN 'executive' THEN 3 WHEN 'headhunter' THEN 3 ELSE 1 END ELSE 0 END DESC, u.agent_run
     LIMIT 500`) as User[];
   let ran = 0;
   for (const u of users) {

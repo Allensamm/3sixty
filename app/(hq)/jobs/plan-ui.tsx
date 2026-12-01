@@ -1,12 +1,12 @@
 "use client";
-// Everything that makes Launch, Orbit and Full 360 look and feel different in the workspace:
+// Everything that makes Launch and Orbit look and feel different in the workspace:
 // the plan's colour and badge, the live plan card in the sidebar, the plan comparison,
 // locked-feature buttons, and the plan-aware first-time tour.
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Compass, Crown, Lock, Orbit, Rocket, X } from "lucide-react";
 import { TIERS } from "@/lib/hq/plans";
 
-export type PlanId = "trial" | "hunter" | "headhunter" | "executive" | "expired";
+export type PlanId = "trial" | "hunter" | "headhunter" | "expired";
 export type PlanLimits = {
   matchesPerDay: number; autopilotPerDay: number; reviewsPerMonth: number; reviewHours: number; services: number;
   tailorsPerMonth: number; linkedinPerMonth: number; linkedinRewrite: boolean; callsPerMonth: number; interviewPrep: boolean; priority: number;
@@ -24,11 +24,10 @@ export const LOOK: Record<PlanId, { name: string; icon: typeof Rocket; cls: stri
   trial: { name: "Launch · free trial", icon: Rocket, cls: "launch", perks: "Plan perks" },
   hunter: { name: "Launch", icon: Rocket, cls: "launch", perks: "Plan perks" },
   headhunter: { name: "Orbit", icon: Orbit, cls: "orbit", perks: "Orbit perks" },
-  executive: { name: "Full 360", icon: Crown, cls: "full", perks: "Full 360 concierge" },
   expired: { name: "No active plan", icon: Lock, cls: "none", perks: "Plans" },
 };
 export const planOf = (p: string): PlanId => (p in LOOK ? (p as PlanId) : "expired");
-const TIER_LOOK: Record<string, PlanId> = { hunter: "hunter", headhunter: "headhunter", executive: "executive" };
+const TIER_LOOK: Record<string, PlanId> = { hunter: "hunter", headhunter: "headhunter" };
 /** First name, capitalised: people often sign up in lower case. */
 const firstName = (n: string) => { const f = n.trim().split(" ")[0] || n; return f.charAt(0).toUpperCase() + f.slice(1); };
 const fmt = (n: number) => n.toLocaleString("en-US");
@@ -48,7 +47,6 @@ export function PlanCard({ me, go }: { me: PlanMe; go: Go }) {
     else meters.push({ label: "Matches today", used: me.counts.today, max: L.matchesPerDay });
     meters.push({ label: "Autopilot today", used: me.counts.auto_today ?? 0, max: L.autopilotPerDay });
   }
-  const next = plan === "trial" || plan === "hunter" ? "Upgrade to Orbit" : plan === "headhunter" ? "Go Full 360" : null;
   return (
     <div className={"hq-plancard " + LOOK[plan].cls} data-tour="plan">
       <div className="hq-plancard-top">
@@ -62,9 +60,9 @@ export function PlanCard({ me, go }: { me: PlanMe; go: Go }) {
         </div>
       ))}
       {!t.active ? <button className="hq-btn primary sm" onClick={() => go("billing")}>See plans</button>
-        : plan === "executive" ? <button className="hq-btn sm" onClick={() => go("perks")}><Crown /> Open concierge</button>
+        : plan === "headhunter" ? <button className="hq-btn sm" onClick={() => go("perks")}><Crown /> Open Orbit perks</button>
           : <div className="hq-plancard-actions">
-            <button className="hq-btn primary sm" onClick={() => go("billing", next === "Go Full 360" ? { plan: "executive" } : {})}>{t.paid && t.daysLeft <= 5 ? "Renew" : next}</button>
+            <button className="hq-btn primary sm" onClick={() => go("billing")}>{t.paid && t.daysLeft <= 5 ? "Renew" : "Upgrade to Orbit"}</button>
           </div>}
     </div>
   );
@@ -80,8 +78,6 @@ const ROWS: Row[] = [
   { label: "Review turnaround", value: (l) => `${l.reviewHours} hours` },
   { label: "CVs tailored by 3sixty for a job", value: (l) => (l.tailorsPerMonth ? `${l.tailorsPerMonth} a month` : false) },
   { label: "LinkedIn profile review", value: (l) => (l.linkedinPerMonth ? (l.linkedinRewrite ? "Review + rewrite" : "Review") : false) },
-  { label: "1:1 career call", value: (l) => (l.callsPerMonth ? "Monthly, 30 min" : false) },
-  { label: "Interview prep notes", value: (l) => (l.interviewPrep ? "Every interview" : false) },
   { label: "Freelance services watched", value: (l) => String(l.services) },
 ];
 
@@ -107,12 +103,12 @@ export function PlanMatrix({ current, go }: { current: PlanId; go: Go }) {
               })}</tr>
             ))}
             <tr className="hq-matrix-cta"><td />{TIERS.map((t) => {
-              const id = TIER_LOOK[t.id], rank = ["hunter", "headhunter", "executive"];
+              const id = TIER_LOOK[t.id], rank = ["hunter", "headhunter"];
               const isCur = id === cur && current !== "trial";
               const lower = rank.indexOf(id) < rank.indexOf(cur);
               return <td key={t.id} className={id === cur ? "cur" : ""}>
                 {isCur ? <span className="hq-chip">Current plan</span> : lower ? null
-                  : <button className={"hq-btn sm" + (id === "executive" ? " go" : " primary")} onClick={() => go("billing", { plan: t.id })}>{current === "trial" && id === "hunter" ? "Keep Launch" : `Get ${t.name}`}</button>}
+                  : <button className="hq-btn sm primary" onClick={() => go("billing", { plan: t.id })}>{current === "trial" && id === "hunter" ? "Keep Launch" : `Get ${t.name}`}</button>}
               </td>;
             })}</tr>
           </tbody>
@@ -123,7 +119,7 @@ export function PlanMatrix({ current, go }: { current: PlanId; go: Go }) {
 }
 
 /** A plan-only feature on a lower plan: still visible, clearly locked, one click to the plan that has it. */
-export function LockedFeature({ label, plan, go }: { label: string; plan: "headhunter" | "executive"; go: Go }) {
+export function LockedFeature({ label, plan, go }: { label: string; plan: "headhunter"; go: Go }) {
   return (
     <button className="hq-btn hq-locked-btn" onClick={() => go("billing", { plan })} title={`Included in ${LOOK[plan].name}`}>
       <Lock /> {label} <PlanTag plan={plan} />
@@ -138,13 +134,12 @@ export function PlanStrip({ me, go }: { me: PlanMe; go: Go }) {
   const items: Record<PlanId, string[]> = {
     trial: [`Up to ${me.trial.target} matched roles in ${me.trial.days} days`, `${L.autopilotPerDay} autopilot applications a day`, "1 expert CV review included"],
     hunter: [`Up to ${L.matchesPerDay} matches a day`, `${L.autopilotPerDay} autopilot applications a day`, `${L.reviewsPerMonth} expert CV review a month (${L.reviewHours}h)`],
-    headhunter: ["Priority sweeps", `Up to ${L.matchesPerDay} matches a day`, `${L.reviewsPerMonth} reviews a month (${L.reviewHours}h)`, `${L.tailorsPerMonth} CVs tailored by 3sixty`, "LinkedIn review"],
-    executive: ["First in line on every sweep", "Unlimited matches & reviews (12h)", `${L.tailorsPerMonth} tailored CVs`, "LinkedIn rewrite", "Monthly 1:1 call", "Interview prep"],
+    headhunter: ["First in line on every sweep", "Unlimited matches and expert reviews (12h)", `${L.tailorsPerMonth} CVs tailored by 3sixty`, "LinkedIn review and rewrite"],
     expired: [],
   };
   const upsell = plan === "trial" || plan === "hunter"
-    ? { to: "headhunter", text: "Orbit adds priority sweeps, 3× the matches, CVs tailored by 3sixty and a LinkedIn review." }
-    : plan === "headhunter" ? { to: "executive", text: "Full 360 puts you first in line, with unlimited reviews, a monthly 1:1 call and interview prep." } : null;
+    ? { to: "headhunter", text: "Orbit adds priority sweeps, unlimited matches, CVs tailored by 3sixty and a LinkedIn review." }
+    : null;
   return (
     <div className={"hq-planstrip " + LOOK[plan].cls}>
       <div className="hq-planstrip-main">
@@ -152,7 +147,7 @@ export function PlanStrip({ me, go }: { me: PlanMe; go: Go }) {
         <ul>{items[plan].map((x) => <li key={x}><Check />{x}</li>)}</ul>
       </div>
       {upsell ? <button className="hq-planstrip-up" onClick={() => go("perks")}><span>{upsell.text}</span><b>Compare plans <ArrowRight /></b></button>
-        : <button className="hq-planstrip-up" onClick={() => go("perks")}><span>Your concierge: book your call, request reviews and LinkedIn rewrite.</span><b>Open concierge <ArrowRight /></b></button>}
+        : <button className="hq-planstrip-up" onClick={() => go("perks")}><span>Request expert CV reviews, tailored CVs and your LinkedIn rewrite.</span><b>Open Orbit perks <ArrowRight /></b></button>}
     </div>
   );
 }
@@ -165,16 +160,14 @@ function stepsFor(me: PlanMe): Step[] {
   const hello: Record<PlanId, string> = {
     trial: `You’re on the Launch free trial: ${me.trial.days} days, up to ${me.trial.target} matched roles and one expert CV review, no card needed. Here’s a one-minute tour.`,
     hunter: `You’re on Launch: up to ${L?.matchesPerDay} matched roles and ${L?.autopilotPerDay} autopilot applications a day, plus a monthly expert CV review. Here’s a one-minute tour.`,
-    headhunter: `You’re on Orbit: priority sweeps, up to ${L?.matchesPerDay} matches a day, two expert reviews, CVs tailored by 3sixty and a LinkedIn review every month. Here’s a one-minute tour.`,
-    executive: `You’re on Full 360, our white-glove plan: first in line on every sweep, unlimited matches and expert reviews, a monthly 1:1 career call and interview prep. Here’s a one-minute tour.`,
+    headhunter: `You’re on Orbit: priority sweeps, unlimited matches and expert reviews, CVs tailored by 3sixty and a LinkedIn review every month. Here’s a one-minute tour.`,
     expired: "Here’s a one-minute tour of your workspace.",
   };
   const reviews = !L ? "" : L.reviewsPerMonth >= 1000 ? `Unlimited expert reviews on your plan, back within ${L.reviewHours} hours.` : plan === "trial" ? "Your trial includes one expert review, back within a day." : `${L.reviewsPerMonth} expert review${L.reviewsPerMonth > 1 ? "s" : ""} a month on your plan, back within ${L.reviewHours} hours.`;
   const perks: Record<PlanId, string> = {
-    trial: "See what each plan adds. Orbit and Full 360 add CVs tailored by 3sixty, LinkedIn reviews, a career call and interview prep.",
-    hunter: "See exactly what Orbit and Full 360 add, and upgrade in one click when you’re ready.",
+    trial: "See what each plan adds. Orbit adds CVs tailored by 3sixty, LinkedIn reviews and rewrites.",
+    hunter: "See exactly what Orbit adds, and upgrade in one click when you’re ready.",
     headhunter: "Request your LinkedIn review and track your tailored CVs here. Your allowance resets every 30 days.",
-    executive: "Your concierge: book your monthly 1:1 call, request your LinkedIn rewrite and track every expert request.",
     expired: "Compare plans and switch 3sixty back on.",
   };
   return [
@@ -182,7 +175,7 @@ function stepsFor(me: PlanMe): Step[] {
     { sel: "[data-tour=plan]", side: true, title: "Your plan, live", body: plan === "trial" ? "Days left and roles delivered so far. Upgrade any time: everything you’ve built carries over." : "Today’s usage against what your plan includes. It resets every day." },
     { sel: "[data-tour=nav-profile]", side: true, title: me.profile ? "Your CV & profile" : "Start here: your CV", body: me.profile ? "Update your CV, target titles, skills and locations. Every role is re-scored the moment you change them." : "Upload your CV first. 3sixty reads it in about a minute and your first matched roles arrive straight after." },
     { sel: "[data-tour=nav-matches]", side: true, title: "Matches, every day", body: `${plan === "trial" ? `Up to ${me.trial.target} roles over your trial` : L && L.matchesPerDay >= 1000 ? "Unlimited matches" : `Up to ${L?.matchesPerDay} matches a day`}, each still hiring and scored against your CV. Open any role and press “Check my CV for this job” to see how screening software reads you.` },
-    { sel: "[data-tour=nav-applications]", side: true, title: "Track every application", body: L?.interviewPrep ? "Mark a role as Interview and 3sixty sends prep notes for it automatically." : "Everything you and autopilot apply for, in one place. Move each through to interview and offer." },
+    { sel: "[data-tour=nav-applications]", side: true, title: "Track every application", body: "Everything you and autopilot apply for, in one place. Move each through to interview and offer." },
     { sel: "[data-tour=nav-resumes]", side: true, title: "CV studio & expert reviews", body: `Tailored CVs and cover letters for any role. ${reviews}` },
     { sel: "[data-tour=nav-agent]", side: true, title: "Autopilot", body: `Turn it on and 3sixty applies to your strongest matches with a tailored cover letter, up to ${L?.autopilotPerDay ?? 5} a day on your plan. It’s off until you switch it on.` },
     { sel: "[data-tour=nav-perks]", side: true, title: LOOK[plan].perks, body: perks[plan] },
