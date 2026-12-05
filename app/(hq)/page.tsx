@@ -25,14 +25,14 @@ async function stats() {
 }
 const fmt = (n: number) => n.toLocaleString("en-US");
 const CTA = "Get your first 15 roles free";
-const MICRO = "No card. 10 days free. Up to 100 roles.";
+const MICRO = "No card. 3 days free. Up to 100 roles.";
 const Words = ({ text }: { text: string }) => (
   // The space sits between the word boxes: a trailing space inside an inline-block is dropped.
   <>{text.split(" ").map((w, i, all) => <Fragment key={i}><span className="w-wrap"><span className="w">{w}</span></span>{i < all.length - 1 ? " " : ""}</Fragment>)}</>
 );
 
 export const metadata: Metadata = {
-  title: { absolute: "3sixty: AI Job Search With Real CV Experts | 10 Days Free" },
+  title: { absolute: "3sixty: AI Job Search With Real CV Experts | 3 Days Free" },
   description: "Upload your CV: 3sixty finds live roles that fit, checks your CV against each for ATS, applies with tailored cover letters, and real experts rewrite your CV.",
   alternates: { canonical: "/" },
 };
@@ -62,7 +62,7 @@ const FAQ: [string, string][] = [
   ["Who works on my CV?", "3sixty’s CV experts: real people, not an AI. You send your CV with the roles you’re targeting, and within 48 hours on Launch or 12 hours on Orbit you get back an ATS-optimized version built from your real experience, with notes on what changed. Nothing is invented."],
   ["When will I see results?", "Matched roles arrive within minutes of uploading your CV, and your reviewed CV within a day. Interviews depend on your field and how many roles you act on. Most people need a few weeks of steady applications. We won’t promise you a job in a week; we’ll make sure you never miss the right openings."],
   ["What if my field is niche?", "During the trial 3sixty widens to good-but-not-perfect fits, and you can add target titles, locations and skills at any time. Every role is re-scored the moment you do."],
-  ["Is there a free trial?", "Yes, on Launch: 10 days free with no card, up to 100 matched roles and one expert CV review. Orbit starts the day you pay, with everything included from day one."],
+  ["Is there a free trial?", "Yes, on Launch: 3 days free with no card, up to 100 matched roles and one expert CV review. Orbit starts the day you pay, with everything included from day one."],
   ["How do I pay?", "Choose your plan, copy the US bank details and send a USD transfer with your payment reference. You can upload a screenshot from Plan & billing. Plans run for 30 days, and we remind you before yours ends. Renew whenever you like, and new days are added to the end."],
   ["Is my CV safe?", "Your file is checked for hidden scripts and macros on your own device before it’s uploaded, and again on our side. It’s only shared with an employer when you, or your autopilot rules, choose to apply. You can replace it any time."],
 ];
@@ -186,11 +186,11 @@ export default async function Landing() {
           </div>
         </section>
 
-        {/* First 10 days */}
-        <section className="hq-section" id="first-10-days">
+        {/* First 3 days */}
+        <section className="hq-section" id="first-3-days">
           <div className="hq-wrap hq-promise">
             <div data-reveal>
-              <span className="hq-kicker">Your first 10 days, free</span>
+              <span className="hq-kicker">Your first 3 days, free</span>
               <h2 className="hq-h2">Up to 100 roles that fit you, before you pay a cent.</h2>
               <p className="hq-sub">Your first roles arrive minutes after you upload your CV. Then fresh, scored roles land every day, with the strongest flagged for you to act on first.</p>
               <div style={{ marginTop: 30, display: "grid", gap: 10, justifyItems: "start" }}>
@@ -202,8 +202,8 @@ export default async function Landing() {
               <div className="hq-tl"><span className="hq-mono">MINUTE 1</span><div><b>CV checked and read</b><span>Target titles, skills and seniority set</span></div><strong>✓</strong></div>
               <div className="hq-tl"><span className="hq-mono">MINUTE 2</span><div><b>Your first roles land</b><span>Your best current matches, scored and explained</span></div><strong>15</strong></div>
               <div className="hq-tl"><span className="hq-mono">DAY 1</span><div><b>Expert-reviewed CV back</b><span>One expert review included in your trial</span></div><strong>✓</strong></div>
-              <div className="hq-tl"><span className="hq-mono">DAYS 2–9</span><div><b>New roles every day</b><span>Alerts the moment employers post them</span></div><strong>+85</strong></div>
-              <div className="hq-tl"><span className="hq-mono">DAY 10</span><div><b>Your pipeline, built</b><span>Applications out, CV sharpened, interviews lined up</span></div><strong>100</strong></div>
+              <div className="hq-tl"><span className="hq-mono">DAYS 2–3</span><div><b>New roles every day</b><span>Alerts the moment employers post them</span></div><strong>+85</strong></div>
+              <div className="hq-tl"><span className="hq-mono">DAY 3</span><div><b>Your pipeline, built</b><span>Applications out, CV sharpened, interviews lined up</span></div><strong>100</strong></div>
             </div>
           </div>
         </section>
@@ -250,7 +250,7 @@ export default async function Landing() {
             <div data-reveal>
               <span className="hq-kicker">Pricing</span>
               <h2 className="hq-h2">Try Launch free. Go further when you’re ready.</h2>
-              <p className="hq-sub">Launch comes with a 10-day free trial, no card needed: up to 100 matched roles and one expert CV review. Orbit starts the day you join. Pay by bank transfer and renew when you like.</p>
+              <p className="hq-sub">Launch comes with a 3-day free trial, no card needed: up to 100 matched roles and one expert CV review. Orbit starts the day you join. Pay by bank transfer and renew when you like.</p>
             </div>
             <div className="hq-pricing" data-stagger>
               {TIERS.map((t) => (
@@ -262,11 +262,11 @@ export default async function Landing() {
                   <div className="price">${t.price} <small>/ month</small></div>
                   <ul>{t.benefits.map((b) => <li key={b}><Check />{b}</li>)}</ul>
                   {t.id === "hunter" ? (
-                    <Link href="/signup" className="hq-btn">Start 10 days free</Link>
+                    <Link href="/signup" className="hq-btn">Start 3 days free</Link>
                   ) : (
                     <Link href={"/signup?next=" + encodeURIComponent(`/jobs?view=billing&plan=${t.id}`)} className={"hq-btn" + (t.featured ? " go" : "")}>Get {t.name}</Link>
                   )}
-                  <small className="hq-plan-note">{t.id === "hunter" ? "10 days free, no card. Then $50 / month." : "Starts today. No free trial."}</small>
+                  <small className="hq-plan-note">{t.id === "hunter" ? "3 days free, no card. Then $50 / month." : "Starts today. No free trial."}</small>
                 </div>
               ))}
             </div>
@@ -287,7 +287,7 @@ export default async function Landing() {
           <div className="hq-wrap" style={{ position: "relative" }} data-reveal>
             <span className="hq-kicker">Your next role is already posted</span>
             <h2 className="hq-h2">Let 3sixty find it tonight.</h2>
-            <p className="hq-sub" style={{ margin: "0 auto 30px" }}>Two minutes to set up. Up to 100 roles in 10 days. 3sixty on your CV.</p>
+            <p className="hq-sub" style={{ margin: "0 auto 30px" }}>Two minutes to set up. Up to 100 roles in 3 days. 3sixty on your CV.</p>
             <Link href="/signup" className="hq-btn go lg">{CTA} <ArrowRight /></Link>
             <p className="hq-micro">{MICRO}</p>
           </div>

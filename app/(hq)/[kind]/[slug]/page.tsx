@@ -75,7 +75,7 @@ export default async function ContentPage({ params }: Props) {
             <aside className="hq-doc-cta">
               <div>
                 <b>{p.kind === "guides" ? "Check your CV against a real job" : "See it on your own CV"}</b>
-                <p>{p.kind === "guides" ? "Paste your CV and a job description into the free ATS checker. No account needed." : "Upload your CV and get your first matched roles in minutes. 10 days free, no card."}</p>
+                <p>{p.kind === "guides" ? "Paste your CV and a job description into the free ATS checker. No account needed." : "Upload your CV and get your first matched roles in minutes. 3 days free, no card."}</p>
               </div>
               {p.kind === "guides"
                 ? <Link href={CHECKER} className="hq-btn go"><ScanSearch /> Free ATS check</Link>

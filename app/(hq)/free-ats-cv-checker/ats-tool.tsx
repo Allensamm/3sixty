@@ -97,7 +97,7 @@ export function AtsTool() {
             </div>
           )}
           <div className="hq-doc-cta" style={{ margin: 0 }}>
-            <div><b>Want roles your CV already fits?</b><p>3sixty finds live roles matched to your CV, runs this check on each one, and has real experts fix your CV. 10 days free, no card.</p></div>
+            <div><b>Want roles your CV already fits?</b><p>3sixty finds live roles matched to your CV, runs this check on each one, and has real experts fix your CV. 3 days free, no card.</p></div>
             <Link href="/signup" className="hq-btn go">Start free <ArrowRight /></Link>
           </div>
         </div>

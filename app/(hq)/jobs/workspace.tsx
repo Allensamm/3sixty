@@ -1170,7 +1170,7 @@ function Billing({ me, say, autoPlan, go }: { me: Me; say: (m: string) => void; 
             </div>
             <p style={{ color: "var(--muted)", margin: 0, fontSize: 14 }}>{tier.tagline}</p>
             <div className="price">${tier.price} <small>/ 30 days</small></div>
-            <small className="hq-plan-note">{tier.id === "hunter" ? "Includes your 10-day free trial" : "Paid from day one. No free trial."}</small>
+            <small className="hq-plan-note">{tier.id === "hunter" ? `Includes your ${t.days}-day free trial` : "Paid from day one. No free trial."}</small>
             <ul>{tier.benefits.map((b) => <li key={b}><Check />{b}</li>)}</ul>
             <button className={"hq-btn" + (tier.featured ? " primary" : "")} onClick={() => checkout(tier)} disabled={!!busy || !me.features.billing}>
               {busy === tier.id ? <LoaderCircle className="hq-spin" /> : <Landmark />} {busy === tier.id ? "Opening transfer…" : t.plan === tier.id ? "Renew" : `Choose ${tier.name}`}

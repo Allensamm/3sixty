@@ -5,7 +5,7 @@ import AuthForm from "../auth-form";
 import { safePath } from "@/lib/hq/safe-path";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Start free · 3sixty", description: "Create your 3sixty account: 10 days free, no card. Upload your CV and get matched roles within minutes.", alternates: { canonical: "/signup" } };
+export const metadata = { title: "Start free · 3sixty", description: "Create your 3sixty account: 3 days free, no card. Upload your CV and get matched roles within minutes.", alternates: { canonical: "/signup" } };
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const next = (await searchParams).next;

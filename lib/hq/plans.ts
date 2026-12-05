@@ -2,7 +2,7 @@
 // on the landing page and billing screen all come from here.
 export type TierId = "hunter" | "headhunter";
 export type Limits = {
-  /** Matched roles delivered per day (the trial is paced separately: up to 100 over 10 days). */
+  /** Matched roles delivered per day (the trial is paced separately: up to 100 over 3 days). */
   matchesPerDay: number;
   /** Applications autopilot may prepare or send per day. */
   autopilotPerDay: number;

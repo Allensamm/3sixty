@@ -9,7 +9,7 @@
 - **Alerts**: keeps an activity feed, a notification bell and optional desktop notifications for new matches, strong matches, applications and CVs.
 - **Signals**: freelancers list the services they offer, and the agent watches public Hacker News and Mastodon posts for people asking for those services.
 
-**Trial**: 10 days with a delivery schedule of up to 100 roles: 15 on day one, then spread evenly to 100. If the user's niche is thin, the agent widens to good-but-not-perfect fits. **Paid plans** (Launch $50, Orbit $100 per 30 days) accept USD bank transfers. A matched Grey deposit activates the plan. Unmatched transfers appear in the admin Payments queue for reconciliation.
+**Trial**: 3 days with a delivery schedule of up to 100 roles: 15 on day one, then spread evenly to 100. If the user's niche is thin, the agent widens to good-but-not-perfect fits. **Paid plans** (Launch $50, Orbit $100 per 30 days) accept USD bank transfers. A matched Grey deposit activates the plan. Unmatched transfers appear in the admin Payments queue for reconciliation.
 
 The job-seeker app is **/jobs** (old link: /app). The original freelance-leads desk lives at **/gigs** (old link: /desk). /gigs is restricted to emails in `ADMIN_EMAILS`, and its APIs, including the Go functions, require an admin session or `CRON_SECRET`.
 

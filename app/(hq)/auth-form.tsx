@@ -37,7 +37,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
         </blockquote>
         <ul>
           <li><Check /> The hiring market, scanned 24/7</li>
-          <li><Check /> Up to 100 matched roles in your 10-day trial</li>
+          <li><Check /> Up to 100 matched roles in your 3-day trial</li>
           <li><Check /> Your CV expertly reviewed by 3sixty in 24 hours</li>
           <li><Check /> Applications sent for you, on your rules</li>
         </ul>
@@ -46,7 +46,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
         <form className="hq-auth-card" onSubmit={submit}>
           <div>
             <h1>{signup ? "Start your free trial" : "Sign in"}</h1>
-            <p style={{ marginTop: 8 }}>{signup ? "10 days free. No card. Your first roles arrive in minutes." : "Pick up where 3sixty left off."}</p>
+            <p style={{ marginTop: 8 }}>{signup ? "3 days free. No card. Your first roles arrive in minutes." : "Pick up where 3sixty left off."}</p>
           </div>
           {error && <div className="hq-error" role="alert">{error}</div>}
           {signup && (

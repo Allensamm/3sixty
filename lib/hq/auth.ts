@@ -13,7 +13,7 @@ const scryptAsync = promisify(scrypt) as (
 export const SESSION_COOKIE = "hq_session";
 const day = 86_400_000;
 const SESSION_DAYS = 30;
-export const TRIAL_DAYS = 10;
+export const TRIAL_DAYS = 3;
 
 export async function hashPassword(password: string) {
   const salt = randomBytes(16);
@@ -131,7 +131,7 @@ export async function clearFailures(db: Database, key: string) {
 export function trialState(user: User, now = Date.now()) {
   const tier = user.plan_until > now ? tierById(user.plan_tier) : null;
   const trial = !tier && user.trial_ends > now;
-  const started = user.trial_ends - TRIAL_DAYS * day;
+  const duration = Math.max(1, user.trial_ends - user.created);
   return {
     plan: tier ? tier.id : trial ? "trial" : "expired",
     paid: !!tier,
@@ -139,7 +139,8 @@ export function trialState(user: User, now = Date.now()) {
     limits: tier ?? TRIAL,
     active: !!tier || trial,
     paidUntil: tier ? user.plan_until : 0,
+    days: Math.ceil(duration / day),
     daysLeft: Math.max(0, Math.ceil(((tier ? user.plan_until : user.trial_ends) - now) / day)),
-    elapsed: Math.min(1, Math.max(0, (now - started) / (TRIAL_DAYS * day))),
+    elapsed: Math.min(1, Math.max(0, (now - user.created) / duration)),
   };
 }

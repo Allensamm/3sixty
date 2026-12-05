@@ -23,7 +23,7 @@ export default async function Image() {
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
           <div style={{ fontSize: 70, fontWeight: 700, lineHeight: 1.08, letterSpacing: -2, maxWidth: 1060 }}>Live roles matched to your CV, and real experts on it.</div>
-          <div style={{ fontSize: 32, color: "#9aa7ad" }}>ATS check for every job · tailored applications · 10 days free</div>
+          <div style={{ fontSize: 32, color: "#9aa7ad" }}>ATS check for every job · tailored applications · 3 days free</div>
         </div>
       </div>
     ),

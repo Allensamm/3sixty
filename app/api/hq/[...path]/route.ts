@@ -123,7 +123,7 @@ async function GETroute(req: Request, path: string[], db: Database) {
         autopilot_min: user.autopilot_min, daily_cap: user.daily_cap, email_apply: user.email_apply,
         digest: user.digest, agent_run: user.agent_run, admin: isAdmin(user), reviewer: isReviewer(user),
       },
-      trial: { ...trialState(user, now), target: TRIAL_TARGET, days: TRIAL_DAYS, ends: user.trial_ends },
+      trial: { ...trialState(user, now), target: TRIAL_TARGET, ends: user.trial_ends },
       profile: profile ? { ...profile.doc, cv_name: profile.cv_name, updated: profile.updated, ai: profile.ai } : null,
       cover: profile && profile.cover_len > 80 ? { name: profile.cover_name || "Your cover letter" } : null,
       ready: await applicationReady(db, user.id),
@@ -135,6 +135,7 @@ async function GETroute(req: Request, path: string[], db: Database) {
     });
   }
   if (route === "matches") {
+    active(user);
     const view = url.searchParams.get("view") || "new";
     const page = Math.max(0, Math.min(500, Number(url.searchParams.get("page")) || 0));
     const q = (url.searchParams.get("q") || "").slice(0, 100);
@@ -150,6 +151,7 @@ async function GETroute(req: Request, path: string[], db: Database) {
     return json({ matches: rows, page, more: rows.length === 24 });
   }
   if (route === "role") {
+    active(user);
     const id = url.searchParams.get("id") || "";
     const [r] = await db`SELECT r.*,m.score,m.reasons,m.delivered,m.status FROM hq_roles r
       JOIN hq_matches m ON m.role_id=r.id AND m.user_id=${user.id} WHERE r.id=${id}`;
@@ -171,6 +173,7 @@ async function GETroute(req: Request, path: string[], db: Database) {
     return json(r);
   }
   if (route === "signals") {
+    active(user);
     const [services, signals] = await Promise.all([
       db`SELECT id,label,keywords,checked FROM hq_services WHERE user_id=${user.id} ORDER BY created`,
       db`SELECT * FROM hq_signals WHERE user_id=${user.id} AND status<>'dismissed' ORDER BY posted DESC LIMIT 100`,
@@ -374,6 +377,7 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     }
   }
   if (route === "cv") {
+    active(user);
     const form = await req.formData().catch(() => null);
     if (!form) throw new HttpError(400, "Send the CV as a file or pasted text");
     const file = form.get("file"),
@@ -419,6 +423,7 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     return json({ profile, ai, result });
   }
   if (route === "profile") {
+    active(user);
     const v = await body(req);
     const { profile } = await profileOf(db, user);
     const list = (x: unknown, n: number) =>
@@ -459,6 +464,7 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     return json({ ok: true });
   }
   if (route === "match") {
+    active(user);
     const v = await body(req);
     const status = str(v.status, 20);
     if (!["new", "saved", "dismissed"].includes(status)) throw new HttpError(400, "Invalid status");
@@ -507,6 +513,7 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     return json({ id, doc, ai });
   }
   if (route === "service") {
+    active(user);
     const v = await body(req);
     const label = str(v.label, 80, 2);
     const keywords = (Array.isArray(v.keywords) ? v.keywords : [])
@@ -565,6 +572,7 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     return json({ ok: true });
   }
   if (route === "review") {
+    active(user);
     const form = await req.formData().catch(() => null);
     if (!form) throw new HttpError(400, "Invalid request");
     const field = (k: string, max: number) => (typeof form.get(k) === "string" ? String(form.get(k)).trim().slice(0, max) : "");
@@ -593,6 +601,7 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     return json({ ok: true });
   }
   if (route === "jobs/check") {
+    active(user);
     const v = await body(req);
     const roleId = str(v.role_id, 400, 1);
     const [role] = (await db`SELECT * FROM hq_roles WHERE id=${roleId}`) as Role[];

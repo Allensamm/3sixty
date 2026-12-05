@@ -20,7 +20,7 @@ export async function activity(db: Database, userId: string, kind: string, title
 
 /**
  * How many matches the agent may have delivered by now.
- * Trial: 15 on day one, then evenly up to 100 by the end of day ten.
+ * Trial: 15 on day one, then evenly up to 100 by the end of day three.
  */
 function allowance(user: User, delivered: number, deliveredToday: number, now: number) {
   const t = trialState(user, now);
@@ -137,7 +137,7 @@ export async function runAgent(db: Database, user: User, opts: { rescore?: boole
     COUNT(*) FILTER (WHERE delivered>${now - day}) AS today FROM hq_matches WHERE user_id=${user.id}`;
   const quota = allowance(user, counts.total, counts.today, now);
   let delivered: { role_id: string; score: number; title: string; company: string }[] = [];
-  // The plan sets how many a day (the trial is paced to 100 over 10 days).
+  // The plan sets how many a day (the trial is paced to 100 over 3 days).
   // Orbit has no daily cap, so each of its sweeps can deliver more.
   if (quota > 0) delivered = await deliverVerified(db, user.id, profile, quota, now, trialState(user, now).limits.priority >= 3 ? 150 : MAX_PER_RUN);
   if (delivered.length) {

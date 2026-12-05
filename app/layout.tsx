@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   openGraph: {
     siteName: BRAND.name,
     title: "3sixty · AI job search with real CV experts",
-    description: "Live roles matched to your CV, an ATS check for each one, and real experts on your CV. 10 days free.",
+    description: "Live roles matched to your CV, an ATS check for each one, and real experts on your CV. 3 days free.",
     type: "website",
     locale: "en_US",
   },
