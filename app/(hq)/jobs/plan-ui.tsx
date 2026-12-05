@@ -99,7 +99,7 @@ export function PlanMatrix({ current, go }: { current: PlanId; go: Go }) {
             {ROWS.map((r) => (
               <tr key={r.label}><td>{r.label}</td>{TIERS.map((t) => {
                 const v = r.value(t);
-                return <td key={t.id} className={TIER_LOOK[t.id] === cur ? "cur" : ""}>{v === false ? <Lock className="no" /> : <><Check className="yes" />{v}</>}</td>;
+                return <td key={t.id} className={TIER_LOOK[t.id] === cur ? "cur" : ""}>{v === false ? <Lock className="no" role="img" aria-label="Not included" /> : <><Check className="yes" />{v}</>}</td>;
               })}</tr>
             ))}
             <tr className="hq-matrix-cta"><td />{TIERS.map((t) => {

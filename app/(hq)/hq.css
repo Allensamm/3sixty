@@ -876,3 +876,46 @@
 .hq-transfer dd { display: flex; align-items: center; gap: 8px; margin: 0; font-variant-numeric: tabular-nums; }
 .hq-transfer form { display: grid; gap: 8px; }
 .hq-transfer .hq-btn { justify-self: start; }
+
+.hq-review-stages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.hq-deposit { grid-template-columns: minmax(0, 1fr); }
+.hq-perks, .hq-payment-queue { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.hq-perks { max-width: 1000px; }
+.hq-payment-row { grid-template-columns: minmax(0, 1fr) auto; cursor: default; }
+.hq-payment-queue .hq-act { overflow-wrap: anywhere; }
+.hq-studio { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.hq-signals-grid { grid-template-columns: 1fr 1.3fr; }
+@media (max-width: 1020px) {
+  .hq-signals-grid, .hq-studio { grid-template-columns: minmax(0, 1fr); }
+  .hq-top .hq-wrap { flex-wrap: wrap; height: auto; padding-top: 8px; gap: 2px 8px; }
+  .hq-top nav { display: flex; order: 1; width: 100%; overflow-x: auto; gap: 18px; margin-left: 0; }
+  .hq-top nav a { flex: none; display: inline-flex; align-items: center; min-height: 40px; }
+  .hq-top .cta .hq-btn.ghost { display: inline-flex; }
+  .hq-top ~ main [id] { scroll-margin-top: 96px; }
+}
+@media (max-width: 820px) {
+  .hq-side { width: min(300px, 88vw); height: 100dvh; }
+  .hq-side:not(.open) { visibility: hidden; }
+  .hq-auth { grid-template-columns: minmax(0, 1fr); }
+  .hq-auth-main, .hq-auth-card, .hq-label, .hq-panel { min-width: 0; }
+}
+@media (max-width: 640px) {
+  .hq-auth-card { grid-template-columns: minmax(0, 1fr); }
+  .hq-auth-card .hq-btn { white-space: normal; height: auto; min-height: 44px; padding-block: 10px; }
+  .hq-review-stages { grid-template-columns: minmax(0, 1fr); }
+  .hq-matrix table { min-width: 0; table-layout: fixed; }
+  .hq-matrix th:first-child { width: 38%; }
+  .hq-matrix th, .hq-matrix td { padding: 10px 6px; overflow-wrap: anywhere; }
+  .hq-matrix td svg.yes { display: none; }
+  .hq-matrix .hq-btn { white-space: normal; height: auto; min-height: 44px; padding: 6px; }
+  .hq-panel-head, .hq-panel-head .right, .hq-tabs { flex-wrap: wrap; }
+  .pb .hq-panel-head .right { flex-basis: 100%; }
+  .pb-grid { grid-template-columns: minmax(0, 1fr); }
+  .hq-toggle:has(.hq-range) { flex-direction: column; align-items: stretch; }
+  .hq-range, .hq-range input { min-width: 0; }
+  .hq-payment-row { grid-template-columns: minmax(0, 1fr); }
+  .hq-payment-row > div:last-child { flex-wrap: wrap; }
+  .hq-content input:not([type=range]), .hq-content textarea, .hq-auth-card input { font-size: 16px; }
+  .hq-menu-btn, .hq-transfer .hq-icon-btn { min-width: 44px; min-height: 44px; }
+  .hq-top .cta .hq-btn { min-height: 40px; padding-inline: 9px; }
+}

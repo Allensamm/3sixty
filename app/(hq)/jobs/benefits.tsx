@@ -4,6 +4,7 @@ import { CalendarClock, Check, Clock, Download, FileText, IdCard, LoaderCircle, 
 
 type Kind = "cv" | "tailor" | "linkedin" | "call" | "prep";
 type Item = { kind: Kind; label: string; used: number; allowed: number; unlimited: boolean; hours: number };
+type Benefits = { active: boolean; tier: string; rewrite: boolean; items: Item[] };
 type Req = { id: string; kind: Kind; status: string; target_role: string; submitted: number; due: number; delivered: number | null; reviewer_note: string; result_name: string | null; link: string | null };
 
 const ICON: Record<Kind, typeof Sparkles> = { cv: FileText, tailor: Target, linkedin: IdCard, call: MessagesSquare, prep: CalendarClock };
@@ -23,19 +24,24 @@ async function post(body: FormData) {
 
 /** Every plan benefit with its allowance, what's used this period, and how to request it. */
 export function PlanBenefits({ say, go }: { say: (m: string) => void; go: (v: "resumes" | "matches" | "applications") => void }) {
-  const [data, setData] = useState<{ active: boolean; tier: string; rewrite: boolean; items: Item[] } | null>(null);
+  const [data, setData] = useState<Benefits | null>(null);
   const [reqs, setReqs] = useState<Req[]>([]);
   const [open, setOpen] = useState<Kind | null>(null);
   const [link, setLink] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [loadError, setLoadError] = useState(false);
   const load = useCallback(async () => {
-    const [b, r] = await Promise.all([
-      fetch("/api/hq/benefits", { cache: "no-store" }).then((x) => x.json() as Promise<{ active: boolean; tier: string; rewrite: boolean; items: Item[] }>),
-      fetch("/api/hq/reviews", { cache: "no-store" }).then((x) => x.json() as Promise<{ reviews?: Req[] }>),
-    ]);
-    setData(b); setReqs(r.reviews ?? []); setNow(Date.now());
+    try {
+      const [benefits, reviews] = await Promise.all([
+        fetch("/api/hq/benefits", { cache: "no-store" }),
+        fetch("/api/hq/reviews", { cache: "no-store" }),
+      ]);
+      if (!benefits.ok || !reviews.ok) throw new Error();
+      const [b, r] = await Promise.all([benefits.json() as Promise<Benefits>, reviews.json() as Promise<{ reviews: Req[] }>]);
+      setData(b); setReqs(r.reviews); setNow(Date.now()); setLoadError(false);
+    } catch { setLoadError(true); }
   }, []);
   useEffect(() => { void load(); }, [load]);
 
@@ -53,6 +59,7 @@ export function PlanBenefits({ say, go }: { say: (m: string) => void; go: (v: "r
     } catch (e) { say(e instanceof Error ? e.message : "Request failed"); } finally { setBusy(false); }
   }
 
+  if (loadError) return <section className="hq-panel hq-panel-body" role="status"><p>Your benefits couldn’t load.</p><button className="hq-btn sm" onClick={load}>Try again</button></section>;
   if (!data) return <section className="hq-panel"><div className="hq-panel-body"><LoaderCircle className="hq-spin" /></div></section>;
   const items = data.items.filter((i) => i.allowed > 0);
   const locked = data.items.filter((i) => i.allowed <= 0);

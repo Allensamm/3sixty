@@ -804,7 +804,7 @@ function Resumes({ me, resumeId, setResumeId, say, go }: Omit<Common, "refresh">
       <h2 style={{ margin: 0, fontSize: 17 }}>Instant drafts</h2>
       <span style={{ color: "var(--muted)", fontSize: 13.5 }}>Automatic versions you can use right away while your expert review is in progress.</span>
     </div>
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(220px, 280px) 1fr", gap: 18, alignItems: "start" }} className="hq-studio">
+    <div className="hq-studio">
       <section className="hq-panel">
         <div className="hq-panel-head"><h2>Your CVs</h2></div>
         <div className="hq-panel-body" style={{ display: "grid", gap: 10 }}>
@@ -871,7 +871,7 @@ function Signals({ me, say, refresh }: Omit<Common, "go">) {
   }
   if (!data) return <div className="hq-empty"><LoaderCircle className="hq-spin" /></div>;
   return (
-    <div className="hq-grid-2" style={{ gridTemplateColumns: "1fr 1.3fr" }}>
+    <div className="hq-grid-2 hq-signals-grid">
       <div style={{ display: "grid", gap: 18 }}>
         <section className="hq-panel">
           <div className="hq-panel-head"><Megaphone style={{ width: 17, color: "var(--violet)" }} /><h2>What do you offer?</h2></div>
@@ -1090,7 +1090,7 @@ function Perks({ me, say, go }: Pick<Common, "me" | "say" | "go">) {
     expired: ["Plans", "Pick a plan to switch 3sixty back on."],
   };
   return (
-    <div style={{ display: "grid", gap: 18, maxWidth: 1000 }}>
+    <div className="hq-perks">
       <div className={"hq-perks-hero " + LOOK[plan].cls}>
         <PlanTag plan={plan} />
         <h2>{head[plan][0]}</h2>
@@ -1224,17 +1224,17 @@ function PaymentsAdmin({ say, refresh }: { say: (m: string) => void; refresh: ()
   if (!rows) return <div className="hq-empty"><LoaderCircle className="hq-spin" /></div>;
   const open = rows.filter((r) => r.status === "pending");
   return (
-    <div style={{ display: "grid", gap: 18 }}>
+    <div className="hq-payment-queue">
       <div className="hq-note">Matched Grey deposits confirm automatically. For a manual confirmation, check the payer, amount and transaction reference in Grey against the customer’s receipt.</div>
       {deposits.length > 0 && <section className="hq-panel">
         <div className="hq-panel-head"><h2>Unmatched Grey deposits</h2></div>
-        {deposits.map(d => <div className="hq-act" key={d.reference}><div><b>{d.currency} {d.amount} · {d.reference}</b>
+        {deposits.map(d => <div className="hq-act hq-deposit" key={d.reference}><div><b>{d.currency} {d.amount} · {d.reference}</b>
           <p>{d.sender_name || "Sender unavailable"} · {new Date(d.created).toLocaleDateString()}</p></div></div>)}
       </section>}
       <section className="hq-panel">
         <div className="hq-panel-head"><h2>Waiting for confirmation</h2></div>
         {open.length ? open.map((p) => (
-          <div key={p.id} className="hq-act" style={{ gridTemplateColumns: "1fr auto", cursor: "default" }}>
+          <div key={p.id} className="hq-act hq-payment-row">
             <div><b>{p.reference} · ${p.amount} · {p.tier}</b><p>{p.user_name} · {p.user_email} · requested {ago(p.created)} ago · {p.method === "grey" ? "Bank transfer" : "Legacy checkout"}</p>
               {p.receipt_mime && <a className="hq-btn sm" href={`/api/hq/admin/payment/receipt?id=${encodeURIComponent(p.id)}`}><Download /> Screenshot</a>}
               {p.claimed_reference && <p>Customer’s Grey reference · {p.claimed_reference}</p>}</div>
@@ -1249,7 +1249,7 @@ function PaymentsAdmin({ say, refresh }: { say: (m: string) => void; refresh: ()
         <section className="hq-panel">
           <div className="hq-panel-head"><h2>Last 30 days</h2></div>
           {rows.filter((r) => r.status !== "pending").map((p) => (
-            <div key={p.id} className="hq-act" style={{ gridTemplateColumns: "1fr auto", cursor: "default" }}>
+            <div key={p.id} className="hq-act hq-payment-row">
               <div><b>{p.reference} · ${p.amount} · {p.tier}</b><p>{p.user_name} · {p.status} by {p.decided_by}</p></div>
               <span className={"hq-chip" + (p.status === "confirmed" ? " mint" : " coral")}>{p.status}</span>
             </div>
@@ -1334,7 +1334,7 @@ function ExpertReview({ me, say }: { me: Me; say: (m: string) => void }) {
               <span className={"hq-chip" + (open.due < now ? " coral" : "")}><Clock style={{ width: 12 }} />{left(open.due, now)}</span>
               {open.target_role && <span className="hq-chip">For {open.target_role} roles</span>}
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
+            <div className="hq-review-stages">
               {STAGES.map((st, i) => {
                 const reached = STAGES.findIndex((x) => x.id === open.status) >= i;
                 return (
