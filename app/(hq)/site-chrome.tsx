@@ -4,7 +4,7 @@ import { CHECKER, pagesOf, pathOf } from "@/lib/hq/content";
 import { Wordmark } from "./brand";
 
 /** Public site header. On the homepage the nav scrolls to sections; elsewhere it links back to them. */
-export function SiteHeader({ home = false }: { home?: boolean }) {
+export function SiteHeader({ home = false, signedIn = false }: { home?: boolean; signedIn?: boolean }) {
   const h = (id: string) => (home ? `#${id}` : `/#${id}`);
   return (
     <header className="hq-top">
@@ -18,8 +18,10 @@ export function SiteHeader({ home = false }: { home?: boolean }) {
           <Link href="/resources">Guides</Link>
         </nav>
         <div className="cta">
-          <Link href="/login" className="hq-btn ghost sm">Log in</Link>
-          <Link href="/signup" className="hq-btn go sm">Start free <ArrowRight /></Link>
+          {signedIn ? <Link href="/jobs" className="hq-btn go sm">My workspace <ArrowRight /></Link> : <>
+            <Link href="/login" className="hq-btn ghost sm">Log in</Link>
+            <Link href="/signup" className="hq-btn go sm">Start free <ArrowRight /></Link>
+          </>}
         </div>
       </div>
     </header>
@@ -27,7 +29,7 @@ export function SiteHeader({ home = false }: { home?: boolean }) {
 }
 
 /** Public site footer: every content page is linked from here, so each is two clicks from anywhere. */
-export function SiteFooter() {
+export function SiteFooter({ signedIn = false }: { signedIn?: boolean }) {
   return (
     <footer className="hq-footer">
       <div className="hq-wrap hq-footer-grid hq-footer-grid-wide">
@@ -40,7 +42,7 @@ export function SiteFooter() {
         <div><b>Product</b>{pagesOf("features").map((p) => <Link key={p.slug} href={pathOf(p)}>{short(p.title)}</Link>)}<Link href={CHECKER}>Free ATS CV checker</Link><Link href="/#pricing">Pricing</Link></div>
         <div><b>Who it’s for</b>{pagesOf("for").map((p) => <Link key={p.slug} href={pathOf(p)}>{short(p.title)}</Link>)}</div>
         <div><b>Guides</b>{pagesOf("guides").map((p) => <Link key={p.slug} href={pathOf(p)}>{short(p.title)}</Link>)}</div>
-        <div><b>Compare</b>{pagesOf("compare").map((p) => <Link key={p.slug} href={pathOf(p)}>{short(p.title)}</Link>)}<b style={{ marginTop: 14 }}>Account</b><Link href="/signup">Start free</Link><Link href="/login">Log in</Link></div>
+        <div><b>Compare</b>{pagesOf("compare").map((p) => <Link key={p.slug} href={pathOf(p)}>{short(p.title)}</Link>)}<b style={{ marginTop: 14 }}>Account</b>{signedIn ? <Link href="/jobs">My workspace</Link> : <><Link href="/signup">Start free</Link><Link href="/login">Log in</Link></>}</div>
       </div>
       <div className="hq-wrap hq-footer-base">© {new Date().getFullYear()} 3sixty. All rights reserved.</div>
     </footer>
