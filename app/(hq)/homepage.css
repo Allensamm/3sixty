@@ -5,8 +5,6 @@
 .hq-hero .home-overline { color: var(--mint); }
 .hq-land-main .hq-hero h1 { font-size: clamp(44px, 5.2vw, 78px); line-height: 1.03; margin: 16px 0 22px; }
 .hq-land-main .hq-hero h1 em, .hq-land-main .hq-hero h1 em .w { color: var(--mint); background: none; }
-.home-globe { position: relative; width: min(100%, 540px); aspect-ratio: 1; justify-self: center; }
-.home-globe .hq-globe { inset: 0; opacity: 1; }
 .hq-land-main .hq-section { padding-block: clamp(52px, 6vw, 84px); }
 .hq-land-main .hq-walk-steps { gap: 42px; padding: 0; }
 .hq-land-main .hq-walk-step { opacity: 1; transform: none; }

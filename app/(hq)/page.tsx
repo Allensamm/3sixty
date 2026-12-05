@@ -4,7 +4,7 @@ import { unstable_cache } from "next/cache";
 import { currentUser } from "@/lib/hq/auth";
 import {
   ArrowRight, BellRing, Check, Clock, FileText, IdCard, Megaphone, Radar, ScanSearch,
-  ShieldCheck, Target, Zap,
+  Send, ShieldCheck, Target, UserCheck, Zap,
 } from "lucide-react";
 import { getDatabase } from "@/db/postgres";
 import { discoveryStats } from "@/lib/hq/discovery";
@@ -101,7 +101,24 @@ export default async function Landing() {
               </div>
               <p className="hq-micro" data-reveal="0.4">{MICRO}</p>
             </div>
-            <div className="home-globe"><Globe /></div>
+            <div className="hq-hero-visual">
+              <Globe />
+              <div className="hq-console" aria-label="Example of 3sixty at work">
+                <div className="hq-console-head"><span className="hq-dot" /> 3sixty, right now<span className="hq-mono">EXAMPLE</span></div>
+                {[
+                  { i: <ScanSearch />, c: "var(--mint)", t: "Market scan complete", d: "212 new roles since this morning", w: "now" },
+                  { i: <Target />, c: "var(--gold)", t: "Strong match · 94%", d: "Senior Product Designer at a Series B fintech", w: "2m" },
+                  { i: <Send />, c: "var(--sky)", t: "Application sent", d: "Tailored cover letter + CV to the hiring team", w: "4m" },
+                  { i: <UserCheck />, c: "var(--coral)", t: "Your reviewed CV is back", d: "ATS-optimized by 3sixty in 19 hours", w: "1h" },
+                ].map((x, n) => (
+                  <div className="hq-feed-line" key={x.t} style={{ animationDelay: 0.6 + n * 0.15 + "s" }}>
+                    <span className="ico" style={{ color: x.c }}>{x.i}</span>
+                    <div><b>{x.t}</b><span>{x.d}</span></div>
+                    <time>{x.w}</time>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </section>
 
