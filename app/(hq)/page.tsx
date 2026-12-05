@@ -12,6 +12,7 @@ import { TIERS } from "@/lib/hq/plans";
 import { SiteFooter, SiteHeader } from "./site-chrome";
 import type { Metadata } from "next";
 import { abs, BRAND, ld, SITE_URL } from "@/lib/hq/site";
+import Globe from "./globe";
 import "./homepage.css";
 import { HowItWorks, LandingMotion } from "./landing-motion";
 
@@ -100,22 +101,7 @@ export default async function Landing() {
               </div>
               <p className="hq-micro" data-reveal="0.4">{MICRO}</p>
             </div>
-            <aside className="home-shortlist" aria-label="Example job shortlist">
-              <header><Radar aria-hidden="true" /><span>Match preview</span><small>Example</small></header>
-              <div className="home-shortlist-body">
-                <p className="home-overline">Product design · Remote</p>
-                <h2>Your shortlist</h2>
-                <div className="home-top-match">
-                  <div><span className="home-score">94% match</span></div>
-                  <h3>Senior Product Designer</h3>
-                  <p>Fintech · Full-time</p>
-                  <hr />
-                  <b>Why it fits</b>
-                  <p>Your design systems and Figma experience match the team’s requirements.</p>
-                </div>
-                <div className="home-next-match"><div><b>Product Designer, Growth</b><p>Consumer software · Full-time</p></div><strong>88%</strong></div>
-              </div>
-            </aside>
+            <div className="home-globe"><Globe /></div>
           </div>
         </section>
 
