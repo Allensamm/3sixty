@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- untyped JSON from third-party APIs */
-import type { Database } from "@/db/postgres";
+import { jsonText, type Database } from "@/db/postgres";
 import { clean } from "@/lib/scout/model";
 
 type Post = { source: string; author: string; url: string; text: string; posted: number };
@@ -79,7 +79,7 @@ export async function scanSignals(db: Database, userId?: string) {
            SELECT gen_random_uuid()::text,$1,$2,source,author,url,left(text,1200),posted,$3
            FROM jsonb_to_recordset($4::jsonb) AS p(source text,author text,url text,text text,posted bigint)
            ON CONFLICT(user_id,url) DO NOTHING RETURNING author,source`,
-          [s.user_id, s.id, now, JSON.stringify(unique)],
+          [s.user_id, s.id, now, jsonText(unique)],
         )
       : [];
     await db`UPDATE hq_services SET checked=${now} WHERE id=${s.id}`;

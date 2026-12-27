@@ -1,4 +1,4 @@
-import type { Database } from "@/db/postgres";
+import { jsonText, type Database } from "@/db/postgres";
 import { adapters, ApiError } from "./sources";
 import { match, type Job } from "./model";
 import type { Report, Run, Dashboard, JobVisit } from "./types";
@@ -116,7 +116,7 @@ export async function runScan(db: Database) {
           report.note = result.note;
           for (let i = 0; i < jobs.length; i += 100)
             writes.push(
-              db.query(saveListings, [JSON.stringify(jobs.slice(i, i + 100))]),
+              db.query(saveListings, [jsonText(jobs.slice(i, i + 100))]),
             );
           if (["squarespace", "airapps", "fsstudio", "remotive"].includes(a.id))
             writes.push(

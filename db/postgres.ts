@@ -22,6 +22,13 @@ function param(v: unknown): unknown {
   return "{" + v.map((x) => (x == null ? "NULL" : '"' + String(x).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"')).join(",") + "}";
 }
 
+/**
+ * JSON for a jsonb parameter, from text we didn't write. Postgres rejects the whole batch over one
+ * null character or half an emoji (left behind when text is cut to length), so drop those.
+ */
+export const jsonText = (value: unknown) =>
+  JSON.stringify(value, (_, v) => (typeof v === "string" ? v.replace(/[\0\p{Surrogate}]/gu, "") : v));
+
 export class Query implements PromiseLike<Row[]> {
   constructor(
     private text: string,

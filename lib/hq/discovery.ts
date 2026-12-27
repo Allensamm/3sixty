@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- untyped JSON from third-party APIs */
-import type { Database } from "@/db/postgres";
+import { jsonText, type Database } from "@/db/postgres";
 import { clean } from "@/lib/scout/model";
 import registry from "./companies.json";
 import type { Role } from "./types";
@@ -262,7 +262,7 @@ export async function discover(
         }));
         const writes = [];
         for (let i = 0; i < rows.length; i += 250)
-          writes.push(db.query(upsert, [JSON.stringify(rows.slice(i, i + 250))]));
+          writes.push(db.query(upsert, [jsonText(rows.slice(i, i + 250))]));
         writes.push(db`UPDATE hq_roles SET open=false WHERE company_id=${b.id} AND open AND updated<${now}`);
         writes.push(db`UPDATE hq_companies SET checked=${now},next=${now + REFRESH},status='ok',roles=${rows.length},note='' WHERE id=${b.id}`);
         const results = await db.transaction(writes);
