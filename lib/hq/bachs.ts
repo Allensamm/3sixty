@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Database } from "@/db/postgres";
 import { activate, PaymentError, reference } from "./payments";
 import { tierById } from "./plans";
+import { reportProblem } from "./problems";
 import type { User } from "./types";
 
 // Card payments on Bachs' hosted checkout (https://docs.bachs.io). Card details never reach 3sixty.
@@ -59,6 +60,8 @@ export async function startCheckout(db: Database, user: User, tierId: string, or
     },
   });
   if (!checkout.checkout_url?.startsWith("https://")) throw new PaymentError(502, "Card checkout is unavailable right now. Please try again.");
+  // Kept so a payment can still be confirmed if its webhook never arrives.
+  await db`UPDATE hq_payments SET claimed_reference=${checkout.checkout_id} WHERE id=${id}`;
   return { url: checkout.checkout_url };
 }
 
@@ -78,7 +81,7 @@ export async function settleCheckout(db: Database, checkoutId: unknown): Promise
     throw e;
   }
   if (!c.reference) return "unknown";
-  const [p] = await db`SELECT id,status,amount FROM hq_payments WHERE method='bachs' AND reference=${c.reference}`;
+  const [p] = await db`SELECT id,user_id,status,amount FROM hq_payments WHERE method='bachs' AND reference=${c.reference}`;
   if (!p) return "unknown";
   if (p.status !== "pending") return p.status === "confirmed" ? "confirmed" : "failed";
   if (c.status === "expired" || c.status === "cancelled") return "failed";
@@ -86,7 +89,7 @@ export async function settleCheckout(db: Database, checkoutId: unknown): Promise
   // The checkout keeps its USD price even when the card was charged in another currency.
   const charge = c.charge?.status;
   if (c.currency !== "USD" || !(Number(c.amount) >= Number(p.amount)) || (charge && !["succeeded", "overpaid"].includes(charge))) {
-    console.error("bachs checkout does not cover its plan", c.checkout_id, c.currency, c.amount, charge);
+    await reportProblem(db, "payment", `Paid checkout ${c.reference} doesn't cover its $${p.amount} plan (${c.currency} ${c.amount}, ${charge ?? "no charge"})`, p.user_id);
     return "failed";
   }
   try {
@@ -96,6 +99,20 @@ export async function settleCheckout(db: Database, checkoutId: unknown): Promise
     if (!(e instanceof PaymentError && e.status === 409)) throw e;
   }
   return "confirmed";
+}
+
+/** Confirm paid checkouts whose webhook and return visit both went missing. Run by the scheduled job. */
+export async function recheckCheckouts(db: Database) {
+  if (!cardEnabled()) return 0;
+  const now = Date.now();
+  const rows = await db`SELECT user_id,reference,claimed_reference FROM hq_payments WHERE method='bachs' AND status='pending'
+    AND claimed_reference IS NOT NULL AND created>${now - 2 * 86_400_000} AND created<${now - 600_000} ORDER BY created DESC LIMIT 10`;
+  const results = await Promise.allSettled(rows.map(async (r) => {
+    if ((await settleCheckout(db, r.claimed_reference)) !== "confirmed") return false;
+    await reportProblem(db, "payment", `Payment ${r.reference} was only confirmed by the scheduled check. Check the Bachs webhook.`, r.user_id);
+    return true;
+  }));
+  return results.filter((r) => r.status === "fulfilled" && r.value).length;
 }
 
 /** Check X-Bachs-Signature-V2 (t=…,v1=…, one v1 per valid secret) over the raw body. */

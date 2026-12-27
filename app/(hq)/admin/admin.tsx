@@ -1,20 +1,15 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import {
-  Activity, ArrowRight, BarChart3, BriefcaseBusiness, ClipboardCheck, Clock, CreditCard, Download, FileText, LoaderCircle, LogIn,
+  Activity, ArrowRight, BriefcaseBusiness, CircleAlert, ClipboardCheck, Gauge, Clock, CreditCard, Download, FileText, LoaderCircle, LogIn,
   Monitor, RefreshCw, Search, ShieldCheck, Smartphone, UserPlus, Users, X,
 } from "lucide-react";
 import { Wordmark } from "../brand";
-import { ago, api, device, fmt, money, until } from "./api";
+import { ago, api, device, fmt, money, TIER_LABEL, until } from "./api";
+import { CommandTab, CustomerActions, Palette, PaymentsTab, ProblemRow, ProblemsTab, type Problem } from "./command";
 
 type Me = { name: string; email: string; admin: boolean };
-type Tab = "overview" | "users" | "logins" | "reviews" | "security";
-type Overview = {
-  counts: Record<string, number>;
-  mrr: number;
-  tiers: { plan_tier: string; n: number }[];
-  series: { day: number; signups: number; active: number }[];
-};
+type Tab = "overview" | "payments" | "problems" | "users" | "logins" | "reviews" | "security";
 type UserRow = {
   id: string; name: string; email: string; created: number; last_seen: number; last_login: number; logins: number; plan_tier: string | null;
   plan_until: number; trial_ends: number; cv_name: string | null; headline: string | null; location: string | null; matches: number;
@@ -31,7 +26,8 @@ type Detail = {
   counts: Record<string, number>;
   logins: { at: number; kind: string; ip: string; ua: string }[];
   activity: { kind: string; title: string; body: string; created: number }[];
-  payments: { tier: string; amount: number; reference: string; status: string; created: number; note: string }[];
+  problems: Problem[];
+  payments: { method: string; tier: string; amount: number; reference: string; status: string; created: number; note: string }[];
   reviews: { id: string; status: string; target_role: string; submitted: number; due: number; delivered: number | null; reviewer: string | null }[];
 };
 
@@ -42,21 +38,28 @@ const online = (t: number, now: number) => now - t < 5 * 60_000;
 
 export default function AdminApp({ me, initialTab }: { me: Me; initialTab?: string }) {
   const tabs: { id: Tab; label: string; icon: typeof Users }[] = me.admin
-    ? [{ id: "overview", label: "Overview", icon: BarChart3 }, { id: "users", label: "Users", icon: Users }, { id: "logins", label: "Sign-ins", icon: LogIn }, { id: "reviews", label: "CV reviews", icon: ClipboardCheck }, { id: "security", label: "Security", icon: ShieldCheck }]
+    ? [{ id: "overview", label: "Command", icon: Gauge }, { id: "users", label: "Customers", icon: Users }, { id: "payments", label: "Payments", icon: CreditCard }, { id: "reviews", label: "CV reviews", icon: ClipboardCheck }, { id: "problems", label: "Problems", icon: CircleAlert }, { id: "logins", label: "Sign-ins", icon: LogIn }, { id: "security", label: "Security", icon: ShieldCheck }]
     : [{ id: "reviews", label: "CV reviews", icon: ClipboardCheck }];
   const [tab, setTab] = useState<Tab>(tabs.some((t) => t.id === initialTab) ? (initialTab as Tab) : tabs[0].id);
   const [openUser, setOpenUser] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
-  const go = (t: Tab) => { setTab(t); history.replaceState(null, "", `/admin?tab=${t}`); };
+  const go = (t: string) => { setTab(t as Tab); history.replaceState(null, "", `/admin?tab=${t}`); window.scrollTo(0, 0); };
+  const [finding, setFinding] = useState(false);
+  useEffect(() => {
+    if (!me.admin) return;
+    const k = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setFinding((f) => !f); } };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [me.admin]);
 
   return (
     <div className="ad-shell">
       <aside className="ad-side">
         <a href="/admin" className="ad-brand"><Wordmark size={19} /><span className="ad-badge">Admin</span></a>
+        {me.admin && <button className="ad-find" onClick={() => setFinding(true)}><Search />Search<kbd>⌘K</kbd></button>}
         <nav>
           {tabs.map((t) => <button key={t.id} className={tab === t.id ? "on" : ""} onClick={() => go(t.id)}><t.icon />{t.label}</button>)}
-          {me.admin && <a href="/jobs?view=payments"><CreditCard />Payments</a>}
           {me.admin && <a href="/desk"><BriefcaseBusiness />Lead desk</a>}
           <a href="/gigs"><BriefcaseBusiness />Gig Desk</a>
           <a href="/jobs"><ArrowRight />Job seeker app</a>
@@ -64,13 +67,16 @@ export default function AdminApp({ me, initialTab }: { me: Me; initialTab?: stri
         <div className="ad-me"><b>{me.name}</b><span>{me.email}</span><span className="hq-chip mint" style={{ justifySelf: "start" }}><ShieldCheck style={{ width: 12 }} />{me.admin ? "Admin" : "Reviewer"}</span></div>
       </aside>
       <main className="ad-main">
-        {tab === "overview" && <OverviewTab openUser={setOpenUser} go={go} />}
+        {tab === "overview" && <CommandTab openUser={setOpenUser} go={go} />}
+        {tab === "payments" && <PaymentsTab openUser={setOpenUser} />}
+        {tab === "problems" && <ProblemsTab openUser={setOpenUser} />}
         {tab === "users" && <UsersTab now={now} openUser={setOpenUser} />}
         {tab === "logins" && <LoginsTab now={now} openUser={setOpenUser} />}
         {tab === "reviews" && <ReviewsTab now={now} />}
         {tab === "security" && <SecurityTab now={now} />}
       </main>
-      {openUser && <UserDrawer id={openUser} now={now} close={() => setOpenUser(null)} />}
+      {openUser && <UserDrawer key={openUser} id={openUser} now={now} close={() => setOpenUser(null)} />}
+      {finding && <Palette tabs={tabs} go={go} openUser={setOpenUser} close={() => setFinding(false)} />}
     </div>
   );
 }
@@ -81,67 +87,6 @@ function Head({ title, sub, onRefresh, busy }: { title: string; sub: string; onR
       <div><h1>{title}</h1><p>{sub}</p></div>
       {onRefresh && <button className="hq-btn sm" onClick={onRefresh} disabled={busy}>{busy ? <LoaderCircle className="hq-spin" /> : <RefreshCw />} Refresh</button>}
     </div>
-  );
-}
-
-function OverviewTab({ openUser, go }: { openUser: (id: string) => void; go: (t: Tab) => void }) {
-  const [d, setD] = useState<Overview | null>(null);
-  const [logins, setLogins] = useState<Login[]>([]);
-  const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => {
-    setBusy(true);
-    try {
-      const [o, l] = await Promise.all([api<Overview>("admin/crm/overview"), api<{ logins: Login[] }>("admin/crm/logins")]);
-      setD(o); setLogins(l.logins.slice(0, 8));
-    } finally { setBusy(false); }
-  }, []);
-  useEffect(() => { void load(); }, [load]);
-  if (!d) return <div className="ad-loading"><LoaderCircle className="hq-spin" /> Loading overview…</div>;
-  const c = d.counts;
-  const max = Math.max(1, ...d.series.map((s) => Math.max(s.signups, s.active)));
-  const kpis: [string, string, string, typeof Users][] = [
-    ["Users", fmt(c.users), `+${fmt(c.new_7d)} this week · +${fmt(c.new_24h)} today`, Users],
-    ["Active (24h)", fmt(c.active_24h), `${fmt(c.active_7d)} this week · ${fmt(c.logins_24h)} sign-ins today`, Activity],
-    ["Paying", fmt(c.paid), `${fmt(c.trials)} on trial`, CreditCard],
-    ["Monthly revenue", money(d.mrr), `${money(c.revenue_30d)} collected in 30 days`, BarChart3],
-    ["Open CV reviews", fmt(c.reviews_open), c.reviews_overdue ? `${fmt(c.reviews_overdue)} overdue` : "none overdue", ClipboardCheck],
-    ["With a CV", fmt(c.with_cv), `${fmt(c.matches)} roles matched · ${fmt(c.applications)} applications`, FileText],
-  ];
-  return (
-    <>
-      <Head title="Overview" sub="Live across all 3sixty accounts." onRefresh={load} busy={busy} />
-      <div className="ad-kpis">
-        {kpis.map(([l, v, s, I]) => (
-          <div key={l} className={"ad-kpi" + (l === "Open CV reviews" && c.reviews_overdue ? " alert" : "")} onClick={l === "Open CV reviews" ? () => go("reviews") : undefined}>
-            <span><I />{l}</span><b>{v}</b><small>{s}</small>
-          </div>
-        ))}
-      </div>
-      <div className="ad-grid2">
-        <section className="ad-card">
-          <div className="ad-card-head"><h2>Last 14 days</h2><span className="ad-legend"><i className="a" />Sign-ups <i className="b" />Active users</span></div>
-          <div className="ad-chart">
-            {d.series.map((s) => (
-              <div key={s.day} className="ad-bar" title={`${new Date(s.day).toDateString()}: ${s.signups} sign-ups, ${s.active} active`}>
-                <div className="stack"><i className="b" style={{ height: `${(s.active / max) * 100}%` }} /><i className="a" style={{ height: `${(s.signups / max) * 100}%` }} /></div>
-                <span>{new Date(s.day).getUTCDate()}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-        <section className="ad-card">
-          <div className="ad-card-head"><h2>Latest sign-ins</h2><button className="hq-btn ghost sm" onClick={() => go("logins")}>All <ArrowRight /></button></div>
-          {logins.length ? logins.map((l, i) => (
-            <button key={i} className="ad-row-btn" onClick={() => openUser(l.user_id)}>
-              <span className="ad-avatar">{l.name[0]}</span>
-              <div><b>{l.name}</b><small>{l.kind === "signup" ? "Signed up" : "Signed in"} · {device(l.ua)}</small></div>
-              <time>{ago(l.at)} ago</time>
-            </button>
-          )) : <p className="ad-empty">No sign-ins recorded yet. They appear here from now on.</p>}
-          <small className="ad-foot">Plans: {d.tiers.length ? d.tiers.map((t) => `${TIER_LABEL[t.plan_tier] ?? t.plan_tier} ${t.n}`).join(" · ") : "no paid plans yet"}</small>
-        </section>
-      </div>
-    </>
   );
 }
 
@@ -156,10 +101,10 @@ function UsersTab({ now, openUser }: { now: number; openUser: (id: string) => vo
     }, 250);
     return () => clearTimeout(t);
   }, [q, filter, page]);
-  const filters: [string, string][] = [["all", "All"], ["active", "Active today"], ["paid", "Paying"], ["trial", "On trial"], ["expired", "Expired"], ["nocv", "No CV yet"], ["reviews", "Review open"]];
+  const filters: [string, string][] = [["all", "All"], ["active", "Active today"], ["paid", "Paying"], ["trial", "On trial"], ["expired", "Expired"], ["nocv", "No CV yet"], ["checkout", "Didn’t finish paying"], ["reviews", "Review open"]];
   return (
     <>
-      <Head title="Users" sub="Everyone with a 3sixty account, most recently active first." />
+      <Head title="Customers" sub="Everyone with a 3sixty account, most recently active first." />
       <div className="ad-toolbar">
         <label className="ad-search"><Search /><input placeholder="Search name, email or headline" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} /></label>
         <div className="ad-filters">{filters.map(([id, l]) => <button key={id} className={filter === id ? "on" : ""} onClick={() => { setFilter(id); setPage(0); }}>{l}</button>)}</div>
@@ -172,7 +117,7 @@ function UsersTab({ now, openUser }: { now: number; openUser: (id: string) => vo
               : rows.length ? rows.map((u) => {
                 const p = planOf(u, now);
                 return (
-                  <tr key={u.id} onClick={() => openUser(u.id)}>
+                  <tr key={u.id} tabIndex={0} onClick={() => openUser(u.id)} onKeyDown={(e) => { if (e.key === "Enter") openUser(u.id); }}>
                     <td><div className="ad-user"><span className="ad-avatar">{u.name[0]}{online(u.last_seen, now) && <i className="ad-online" />}</span><div><b>{u.name}</b><small>{u.email}</small></div></div></td>
                     <td><span className={"hq-chip " + p.cls}>{p.label}</span></td>
                     <td>{u.last_seen ? (online(u.last_seen, now) ? <span style={{ color: "var(--mint)" }}>Online now</span> : `${ago(u.last_seen)} ago`) : "—"}</td>
@@ -289,7 +234,6 @@ function SecurityTab({ now }: { now: number }) {
 }
 
 const KIND_LABEL = { cv: "CV review", tailor: "Tailor for a job", linkedin: "LinkedIn review", call: "1:1 career call", prep: "Interview prep" } as const;
-const TIER_LABEL: Record<string, string> = { hunter: "Launch", headhunter: "Orbit", executive: "Orbit" };
 
 function NoteDrawer({ r, close, done }: { r: QueueRow; close: () => void; done: () => void }) {
   const [note, setNote] = useState("");
@@ -385,7 +329,8 @@ function ReviewsTab({ now }: { now: number }) {
 function UserDrawer({ id, now, close }: { id: string; now: number; close: () => void }) {
   const [d, setD] = useState<Detail | null>(null);
   const [err, setErr] = useState("");
-  useEffect(() => { api<Detail>(`admin/crm/user?id=${encodeURIComponent(id)}`).then(setD).catch((e) => setErr(e.message)); }, [id]);
+  const load = useCallback(() => { api<Detail>(`admin/crm/user?id=${encodeURIComponent(id)}`).then(setD).catch((e) => setErr(e.message)); }, [id]);
+  useEffect(load, [load]);
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === "Escape" && close(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [close]);
   return (
     <>
@@ -396,6 +341,8 @@ function UserDrawer({ id, now, close }: { id: string; now: number; close: () => 
         </div>
         {d && (
           <div className="hq-drawer-body">
+            <CustomerActions user={d.user} now={now} changed={load} />
+            {d.problems.length > 0 && <section className="ad-sec"><h3>Open problems</h3>{d.problems.map((p) => <ProblemRow key={p.detail} p={p} done={load} />)}</section>}
             <div className="ad-mini">
               <div><span>Last seen</span><b>{d.user.last_seen ? (online(d.user.last_seen, now) ? "Online now" : `${ago(d.user.last_seen)} ago`) : "—"}</b></div>
               <div><span>Sign-ins</span><b>{fmt(d.user.logins)}</b></div>
@@ -428,7 +375,7 @@ function UserDrawer({ id, now, close }: { id: string; now: number; close: () => 
             </section>
             {d.payments.length > 0 && (
               <section className="ad-sec"><h3>Payments</h3>
-                {d.payments.map((p, i) => <div key={i} className="ad-line"><span className={"hq-chip " + (p.status === "confirmed" ? "mint" : p.status === "rejected" ? "coral" : "")}>{p.status}</span><span>${p.amount} · {p.tier} · {p.reference}</span><time>{new Date(p.created).toLocaleDateString()}</time></div>)}
+                {d.payments.map((p, i) => <div key={i} className="ad-line"><span className={"hq-chip " + (p.status === "confirmed" ? "mint" : p.status === "rejected" ? "coral" : "")}>{p.status === "confirmed" ? "Paid" : p.status === "pending" && p.method === "bachs" ? "Not finished" : p.status}</span><span>${p.amount} · {TIER_LABEL[p.tier] ?? p.tier} · {p.reference}</span><time>{new Date(p.created).toLocaleDateString()}</time></div>)}
               </section>
             )}
             <section className="ad-sec"><h3>Activity</h3>

@@ -1,5 +1,6 @@
 import { getDatabase } from "@/db/postgres";
 import { settleCheckout, validBachsSignature } from "@/lib/hq/bachs";
+import { reportProblem } from "@/lib/hq/problems";
 import { clientIp, logEvent } from "@/lib/hq/security";
 
 // Bachs returns the customer here after paying (GET ?checkout_id=) and posts its
@@ -43,6 +44,7 @@ export async function POST(req: Request) {
     return new Response(result, { status: result === "processing" ? 503 : 200 });
   } catch (e) {
     console.error("bachs webhook", e);
+    await reportProblem(getDatabase(), "payment", e);
     return new Response("error", { status: 500 });
   }
 }

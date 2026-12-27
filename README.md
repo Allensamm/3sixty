@@ -31,6 +31,7 @@ The job-seeker app is **/jobs** (old link: /app). The original freelance-leads d
 | `lib/hq/profile.ts`, `cv-text.ts` | Fallback parser and templates. PDF, DOCX and TXT extraction |
 | `lib/hq/signals.ts`, `payments.ts`, `mail.ts` | Service signals, payment records, Resend |
 | `lib/hq/bachs.ts`, `app/api/bachs` | Card checkout, payment confirmation, webhook |
+| `app/(hq)/admin`, `lib/hq/command.ts`, `problems.ts` | Admin: what needs attention, customers, payments, and errors customers hit |
 | `db/postgres.ts` | Supabase connection (postgres.js) |
 | `db/postgres.sql`, `db/hq.sql` | Schema: the desk tables, then the SaaS tables (RLS enabled on every table) |
 

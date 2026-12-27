@@ -5,13 +5,15 @@ import {
 } from "@/lib/hq/auth";
 import { activity, applicationReady, apply, ensureRoles, runAgent, runAll, TRIAL_TARGET } from "@/lib/hq/agent";
 import { aiEnabled, aiProfile, aiResume } from "@/lib/hq/ai";
-import { cardEnabled, startCheckout } from "@/lib/hq/bachs";
+import { cardEnabled, recheckCheckouts, settleCheckout, startCheckout } from "@/lib/hq/bachs";
 import { saveTransferProof, unmatchedDeposits } from "@/lib/hq/grey";
 import { confirmPayment, myPayments, PaymentError, paymentQueue, rejectPayment } from "@/lib/hq/payments";
 import { readable } from "@/lib/hq/cv-text";
 import { intake, IntakeError, safeName } from "@/lib/hq/cv-intake";
 import { benefits, cancelReview, claim, deliver, deliverNote, deliverStudio, requestPrep, type Kind, isReviewer, listReviews, queue, renderCv, REVIEW_HOURS, ReviewError, reviewFile, saveDraft, studio, submitReview, version } from "@/lib/hq/reviews";
-import { overview, recentLogins, userDetail, users } from "@/lib/hq/admin";
+import { recentLogins, userDetail, users } from "@/lib/hq/admin";
+import { allPayments, command } from "@/lib/hq/command";
+import { listProblems, reportProblem, resolveProblem } from "@/lib/hq/problems";
 import { elsewhere, searchGigs, termsFrom } from "@/lib/hq/gigs";
 import { checkCv } from "@/lib/hq/cv-check";
 import { clientIp, isBanned, lockdown, logEvent, overLimit, securityOverview, setLockdown } from "@/lib/hq/security";
@@ -89,6 +91,7 @@ async function GETroute(req: Request, path: string[], db: Database) {
   if (route === "cron") {
     if (!isCron(req)) { await logEvent(db, clientIp(req), null, "bad_cron", "cron called without the secret"); throw new HttpError(401, "Unauthorized"); }
     if ((await lockdown(db)).on) return json({ locked: true });
+    await recheckCheckouts(db).catch((e) => console.error("checkout recheck", e));
     const result = await runAll(db);
     const signals = await scanSignals(db);
     return json({ ...result, signals });
@@ -240,7 +243,9 @@ async function GETroute(req: Request, path: string[], db: Database) {
   }
   if (route.startsWith("admin/crm/")) {
     if (!isAdmin(user)) throw new HttpError(403, "Admins only");
-    if (route === "admin/crm/overview") return json(await overview(db));
+    if (route === "admin/crm/command") return json(await command(db, Number(url.searchParams.get("days"))));
+    if (route === "admin/crm/payments") return json({ payments: await allPayments(db), deposits: await unmatchedDeposits(db) });
+    if (route === "admin/crm/problems") return json({ problems: await listProblems(db) });
     if (route === "admin/crm/users")
       return json({ users: await users(db, (url.searchParams.get("q") || "").slice(0, 80), url.searchParams.get("filter") || "all", Number(url.searchParams.get("page")) || 0) });
     if (route === "admin/crm/user") {
@@ -252,6 +257,9 @@ async function GETroute(req: Request, path: string[], db: Database) {
   }
   throw new HttpError(404, "Unknown endpoint");
 }
+
+/** Who hit an error, if we can tell. */
+const whoami = (db: Database) => currentUser(db).then((u) => u?.id ?? null, () => null);
 
 // ── Write endpoints ───────────────────────────────────────────────────────────
 async function POSTroute(req: Request, path: string[], db: Database) {
@@ -351,6 +359,39 @@ async function POSTroute(req: Request, path: string[], db: Database) {
     return json({ ok: true });
   }
   // ── Admin security controls ──
+  if (route.startsWith("admin/crm/")) {
+    if (!isAdmin(user)) throw new HttpError(403, "Admins only");
+    const v = await body(req);
+    if (route === "admin/crm/resolve") {
+      await resolveProblem(db, str(v.detail, 300, 1), typeof v.user === "string" ? v.user : null);
+      return json({ ok: true });
+    }
+    if (route === "admin/crm/check-payment") {
+      const [p] = await db`SELECT claimed_reference FROM hq_payments WHERE id=${str(v.id, 64, 1)} AND method='bachs'`;
+      if (!p?.claimed_reference) throw new HttpError(409, "This checkout is too old to check from here. Search its reference in Bachs.");
+      return json({ result: await settleCheckout(db, p.claimed_reference) });
+    }
+    const id = str(v.id, 64, 1);
+    if (route === "admin/crm/extend") {
+      const days = Number(v.days), now = Date.now();
+      if (![3, 7, 30].includes(days)) throw new HttpError(400, "Choose 3, 7 or 30 days");
+      // Adds to a running plan, or else to the trial.
+      const [u] = await db`UPDATE hq_users SET
+        plan_until=CASE WHEN plan_until>${now} THEN plan_until+${days * 86_400_000}::bigint ELSE plan_until END,
+        trial_ends=CASE WHEN plan_until>${now} THEN trial_ends ELSE GREATEST(trial_ends,${now})+${days * 86_400_000}::bigint END
+        WHERE id=${id} RETURNING email`;
+      if (!u) throw new HttpError(404, "User not found");
+      await activity(db, id, "system", `You've been given ${days} extra days`, "A gift from the 3sixty team. Enjoy.", "/jobs");
+      await logEvent(db, ip, user.id, "admin_action", `Gave ${u.email} ${days} extra days`);
+      return json({ ok: true });
+    }
+    if (route === "admin/crm/signout") {
+      const out = await db`DELETE FROM hq_sessions WHERE user_id=${id} RETURNING user_id`;
+      await logEvent(db, ip, user.id, "admin_action", `Signed out user ${id} (${out.length} sessions)`);
+      return json({ ok: true });
+    }
+    throw new HttpError(404, "Unknown endpoint");
+  }
   if (route.startsWith("admin/security/")) {
     if (!isAdmin(user)) throw new HttpError(403, "Admins only");
     const v = await body(req);
@@ -743,9 +784,11 @@ async function handle(req: Request, ctx: { params: Promise<{ path: string[] }> }
   } catch (e) {
     if (e instanceof HttpError || e instanceof IntakeError || e instanceof ReviewError || e instanceof PaymentError) {
       if (e.status === 403 && route.startsWith("admin")) await logEvent(db, ip, null, "forbidden", route);
+      if (e instanceof PaymentError && e.status >= 500) await reportProblem(db, "payment", e, await whoami(db));
       return json({ error: e.message }, e.status);
     }
     console.error("3sixty API error", e);
+    await reportProblem(db, "app", `${route}: ${e instanceof Error ? e.message : e}`, await whoami(db));
     return json({ error: "Something went wrong on our side. Please try again." }, 500);
   }
 }

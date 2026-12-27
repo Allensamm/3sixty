@@ -72,8 +72,8 @@ export async function setLockdown(db: Database, on: boolean, by: string, reason:
 
 export async function securityOverview(db: Database) {
   const now = Date.now();
-  const events = await db`SELECT at,ip,kind,detail,user_id FROM hq_security_events ORDER BY at DESC LIMIT 150`;
-  const top = await db`SELECT ip, COUNT(*) AS n, MAX(at) AS last FROM hq_security_events WHERE at>${now - 86_400_000} AND kind<>'admin_action' GROUP BY ip ORDER BY n DESC LIMIT 10`;
+  const events = await db`SELECT at,ip,kind,detail,user_id FROM hq_security_events WHERE kind NOT LIKE 'problem%' ORDER BY at DESC LIMIT 150`;
+  const top = await db`SELECT ip, COUNT(*) AS n, MAX(at) AS last FROM hq_security_events WHERE at>${now - 86_400_000} AND kind<>'admin_action' AND kind NOT LIKE 'problem%' GROUP BY ip ORDER BY n DESC LIMIT 10`;
   const banned = await db`SELECT ip,until,reason,at FROM hq_bans WHERE until>${now} ORDER BY at DESC`;
   const [{ sessions }] = await db`SELECT COUNT(*) AS sessions FROM hq_sessions WHERE expires>${now}`;
   return { lockdown: await lockdown(db), envLock: process.env.LOCKDOWN === "1", events, top, banned, sessions: Number(sessions) };

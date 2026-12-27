@@ -5,6 +5,7 @@ import { aiCoverLetter, aiEnabled } from "./ai";
 import { discover } from "./discovery";
 import { mailEnabled, sendMail } from "./mail";
 import { renewalReminders } from "./payments";
+import { reportProblem } from "./problems";
 import { perfectFit, score, titlePatterns } from "./match";
 import { templateCoverLetter } from "./profile";
 import type { Profile, Role, User } from "./types";
@@ -249,6 +250,7 @@ export async function runAll(db: Database, budgetMs = 270_000) {
       ran++;
     } catch (e) {
       console.error("Agent run failed for a user", e instanceof Error ? e.message : e);
+      await reportProblem(db, "matching", e, u.id);
     }
   }
   const reminders = await renewalReminders(db).catch(() => 0);

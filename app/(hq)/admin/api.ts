@@ -32,3 +32,7 @@ export function device(ua: string) {
 }
 export const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
 export const fmt = (n: number) => Number(n || 0).toLocaleString("en-US");
+export const TIER_LABEL: Record<string, string> = { hunter: "Launch", headhunter: "Orbit", executive: "Orbit" };
+/** Opens a ready-to-edit draft in the admin's own email app. */
+export const mailto = (m: { to: string; subject: string; body: string }) =>
+  `mailto:${encodeURIComponent(m.to)}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body.replace(/\n/g, "\r\n"))}`;
