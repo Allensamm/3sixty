@@ -1,6 +1,6 @@
 "use client";
 import { useState, type FormEvent } from "react";
-import { Check, Copy, Upload } from "lucide-react";
+import { Upload } from "lucide-react";
 
 export type PaymentRow = {
   id: string; tier: string; amount: number; reference: string; status: "pending" | "confirmed" | "rejected";
@@ -8,30 +8,13 @@ export type PaymentRow = {
   created: number; decided: number | null; note: string;
 };
 
+/** Receipt upload for transfers started before card payments replaced them. */
 export function BankTransfer({ payment, tier, submit }: {
   payment: PaymentRow; tier: string; submit: (proof: FormData) => Promise<void>;
 }) {
-  const [copied, setCopied] = useState("");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const retired = payment.tier === "executive";
-  const details = [
-    ["Account holder", "Join2getherwork Limited"],
-    ["Routing number", "101019644"],
-    ["Account number", "214131131650"],
-    ["Bank", "Lead Bank"],
-    ["Account type", "Checking"],
-    ["Transfer memo", payment.reference],
-    ["Amount (USD)", payment.amount.toFixed(2)],
-  ];
-  async function copy(label: string, value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(label);
-      setMessage(label + " copied.");
-    } catch { setMessage("Select the value and copy it manually."); }
-  }
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -48,17 +31,9 @@ export function BankTransfer({ payment, tier, submit }: {
   }
   return <section className="hq-panel hq-transfer" aria-labelledby="transfer-title">
     <header><span className="hq-kicker">US bank transfer</span>
-      <h2 id="transfer-title">{retired ? "Previous Full 360 transfer" : `Pay $${payment.amount} for ${tier}`}</h2>
-      <p>{retired ? "Already sent this transfer? Upload your screenshot below. For a new payment, choose Orbit at $100." : "Send USD to this account and include your transfer memo so we can match your payment."}</p>
+      <h2 id="transfer-title">Your ${payment.amount} transfer for {tier}</h2>
+      <p>Already sent this transfer (reference {payment.reference})? Upload your screenshot below. For a new payment, choose a plan above and pay by card.</p>
     </header>
-    {!retired && <dl>{details.map(([label, value]) => <div key={label}>
-      <dt>{label}</dt><dd><span>{value}</span>
-        <button type="button" className="hq-icon-btn" aria-label={`Copy ${label.toLowerCase()}`}
-          title={`Copy ${label.toLowerCase()}`} onClick={() => copy(label, value)}>
-          {copied === label ? <Check /> : <Copy />}
-        </button>
-      </dd>
-    </div>)}</dl>}
     <form onSubmit={save}>
       <label className="hq-label" htmlFor="bank-receipt">{payment.receipt_mime ? "Replace payment screenshot" : "Upload payment screenshot"}</label>
       <input className="hq-input" id="bank-receipt" type="file" name="receipt" accept="image/png,image/jpeg,image/webp"

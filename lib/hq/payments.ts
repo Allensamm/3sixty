@@ -14,8 +14,8 @@ export class PaymentError extends Error {
     super(message);
   }
 }
-// The customer can paste this short reference into the transfer memo.
-function reference() {
+/** Short order number shown in payment history and sent to the payment provider. */
+export function reference() {
   const abc = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
   const bytes = crypto.getRandomValues(new Uint8Array(8));
   return "3S-" + [...bytes].map((b) => abc[b % abc.length]).join("");
@@ -36,17 +36,6 @@ const flwFetch: FlwFetch = async (path, init) => {
 // Swappable for tests.
 let flw = flwFetch;
 export const setFlutterwaveFetch = (f: FlwFetch) => void (flw = f);
-
-export async function requestPayment(db: Database, user: User, tierId: string) {
-  const tier = tierById(tierId);
-  if (!tier) throw new PaymentError(400, "Choose a plan");
-  const [payment] = await db`INSERT INTO hq_payments(id,user_id,tier,amount,reference,created,method)
-    VALUES(${crypto.randomUUID()},${user.id},${tier.id},${tier.price},${reference()},${Date.now()},'grey')
-    ON CONFLICT (user_id,tier) WHERE method='grey' AND status='pending'
-    DO UPDATE SET tier=EXCLUDED.tier
-    RETURNING id,tier,amount,reference,created,status,method,receipt_mime,decided,note`;
-  return payment;
-}
 
 type FlwTxn = { id: number; tx_ref: string; status: string; amount: number; currency: string; card?: { last_4digits?: string; type?: string } };
 
@@ -83,11 +72,12 @@ export const myPayments = (db: Database, user: User) =>
      WHERE user_id=${user.id} AND (method='grey' OR status<>'pending')
      ORDER BY (status='pending') DESC,created DESC LIMIT 30`;
 
+// Card checkouts confirm themselves, so an unpaid one is only an abandoned page.
 export const paymentQueue = (db: Database) =>
   db`SELECT p.id,p.user_id,p.tier,p.amount,p.reference,p.status,p.created,p.decided,p.decided_by,
        p.note,p.method,p.receipt_mime,p.claimed_reference,u.name AS user_name,u.email AS user_email
      FROM hq_payments p JOIN hq_users u ON u.id=p.user_id
-     WHERE (p.status='pending' AND (p.method='grey' OR p.created>${Date.now() - 2 * day})) OR p.decided>${Date.now() - 30 * day}
+     WHERE (p.status='pending' AND p.method<>'bachs' AND (p.method='grey' OR p.created>${Date.now() - 2 * day})) OR p.decided>${Date.now() - 30 * day}
      ORDER BY (p.status<>'pending'), (p.receipt_mime IS NOT NULL) DESC,p.created DESC LIMIT 200`;
 
 /** Record the transfer, entitlement and customer notification in one atomic statement. */

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity as ActivityIcon, ArrowRight, Compass, BadgeCheck, Bell, Bookmark, Bot, BriefcaseBusiness, Check, CheckCircle2,
-  ClipboardCheck, Clock, Landmark, Download, ExternalLink, ShieldCheck, UserCheck, FileText, Globe2, Home, LoaderCircle, LogOut, MapPin, Megaphone, Menu,
+  ClipboardCheck, Clock, CreditCard, Download, ExternalLink, ShieldCheck, UserCheck, FileText, Globe2, Home, LoaderCircle, LogOut, MapPin, Megaphone, Menu,
   Plus, Printer, RefreshCw, ScanSearch, Search, Send, Sparkles, Target, Trash2, Upload, X, Zap,
 } from "lucide-react";
 import type { Activity, Application, Match, Profile, ResumeDoc, Signal } from "@/lib/hq/types";
@@ -44,7 +44,7 @@ const VIEWS: { id: View; label: string; icon: typeof Home }[] = [
   { id: "profile", label: "My CV & profile", icon: FileText },
   { id: "agent", label: "3sixty settings", icon: Bot },
   { id: "perks", label: "Plan perks", icon: Compass },
-  { id: "billing", label: "Plan & billing", icon: Landmark },
+  { id: "billing", label: "Plan & billing", icon: CreditCard },
 ];
 const TITLES: Record<View, string> = {
   today: "Today", matches: "Your matches", applications: "Applications", resumes: "CV studio",
@@ -84,7 +84,7 @@ export default function Workspace({ initial }: { initial: Initial }) {
   const [view, setView] = useState<View>(VIEWS.some((x) => x.id === initial.view) || initial.view === "queue" || initial.view === "payments" ? (initial.view as View) : "today");
   const [me, setMe] = useState<Me | null>(null);
   const [activity, setActivity] = useState<Activity[]>([]);
-  const [toast, setToast] = useState(initial.upgraded ? "Payment received. Your plan is active." : initial.payment === "cancelled" ? "Checkout cancelled. You weren’t charged." : initial.payment === "failed" ? "That payment didn’t go through. Check your payment history before trying again." : initial.payment === "pending" ? "Your payment is awaiting confirmation." : "");
+  const [toast, setToast] = useState(initial.upgraded ? "Payment received. Your plan is active." : initial.payment === "cancelled" ? "Checkout cancelled. You weren’t charged." : initial.payment === "failed" ? "That payment didn’t go through. Check your payment history before trying again." : initial.payment === "pending" ? "Your payment is still processing. Your plan switches on as soon as it’s confirmed." : "");
   const [menu, setMenu] = useState(false);
   const [openRole, setOpenRole] = useState<string | null>(initial.role ?? null);
   const [resumeId, setResumeId] = useState<string | null>(initial.id ?? null);
@@ -209,7 +209,7 @@ export default function Workspace({ initial }: { initial: Initial }) {
           )}
           {me.user.admin && (
             <button className={view === "payments" ? "on" : ""} onClick={() => go("payments")}>
-              <Landmark />Payments{me.counts.payments_pending > 0 && <span className="count">{me.counts.payments_pending}</span>}
+              <CreditCard />Payments{me.counts.payments_pending > 0 && <span className="count">{me.counts.payments_pending}</span>}
             </button>
           )}
           <a className="hq-gigs-link" data-tour="gigs" href="/gigs"><Megaphone /><span>Gig Desk<small>Free freelance gigs · last 12h</small></span><ArrowRight /></a>
@@ -1112,7 +1112,7 @@ function Billing({ me, say, autoPlan, go }: { me: Me; say: (m: string) => void; 
   const [selected, setSelected] = useState("");
   const transferPanel = useRef<HTMLDivElement>(null);
   const pending = history.filter(p => p.method === "grey" && p.status === "pending");
-  const payment = selected ? pending.find(p => p.id === selected) : pending[0];
+  const payment = pending.find(p => p.id === selected);
   const t = me.trial;
   const load = useCallback(() => api<{ payments: PaymentRow[] }>("payments")
     .then(result => setHistory(result.payments)), []);
@@ -1129,12 +1129,12 @@ function Billing({ me, say, autoPlan, go }: { me: Me; say: (m: string) => void; 
   async function checkout(tier: Tier) {
     setBusy(tier.id);
     try {
-      const row = await api<PaymentRow>("billing/pay", { json: { tier: tier.id } });
-      setHistory(rows => [row, ...rows.filter(p => p.id !== row.id)]);
-      openTransfer(row.id);
+      const { url } = await api<{ url: string }>("billing/pay", { json: { tier: tier.id } });
+      window.location.assign(url); // Stay busy while the card page opens.
     } catch (e) {
       say(e instanceof Error ? e.message : "Payments unavailable");
-    } finally { setBusy(""); }
+      setBusy("");
+    }
   }
   // Arriving from "Get Orbit" on the landing page: go straight to checkout once.
   const autoStarted = useRef(false);
@@ -1158,7 +1158,7 @@ function Billing({ me, say, autoPlan, go }: { me: Me; say: (m: string) => void; 
                 : `3sixty is paused with ${fmt(me.counts.waiting)} matched roles waiting. Pick a plan to pick up where you left off.`}
           </p>
         </div>
-        <span className="hq-chip mint"><Landmark style={{ width: 13 }} /> Bank transfer</span>
+        <span className="hq-chip mint"><CreditCard style={{ width: 13 }} /> Card payment</span>
       </div>
       {(t.active || t.paid) && <button className="hq-btn sm" style={{ justifySelf: "start" }} onClick={() => go("perks")}><Compass /> See and use your {LOOK[planOf(t.plan)].perks.toLowerCase()}</button>}
       <div className="hq-pricing" style={{ marginTop: 0 }}>
@@ -1173,11 +1173,14 @@ function Billing({ me, say, autoPlan, go }: { me: Me; say: (m: string) => void; 
             <small className="hq-plan-note">{tier.id === "hunter" ? `Includes your ${t.days}-day free trial` : "Paid from day one. No free trial."}</small>
             <ul>{tier.benefits.map((b) => <li key={b}><Check />{b}</li>)}</ul>
             <button className={"hq-btn" + (tier.featured ? " primary" : "")} onClick={() => checkout(tier)} disabled={!!busy || !me.features.billing}>
-              {busy === tier.id ? <LoaderCircle className="hq-spin" /> : <Landmark />} {busy === tier.id ? "Opening transfer…" : t.plan === tier.id ? "Renew" : `Choose ${tier.name}`}
+              {busy === tier.id ? <LoaderCircle className="hq-spin" /> : <CreditCard />} {busy === tier.id ? "Opening checkout…" : t.plan === tier.id ? "Renew" : `Choose ${tier.name}`}
             </button>
           </div>
         ))}
       </div>
+      <p className="hq-plan-note" style={{ margin: 0 }}>{me.features.billing
+        ? "Pay by card on a secure page run by Bachs. 3sixty never sees your card details. Plans last 30 days and don’t renew automatically."
+        : "Card payments aren’t available right now. Please check back soon."}</p>
       {payment && <div ref={transferPanel}>
         <BankTransfer key={payment.id} payment={payment} tier={TIERS.find(tier => tier.id === payment.tier)?.name ?? payment.tier}
           submit={async proof => { await api("billing/proof", { body: proof }); await load(); say("Payment screenshot received."); }} />
@@ -1188,7 +1191,7 @@ function Billing({ me, say, autoPlan, go }: { me: Me; say: (m: string) => void; 
           {history.map((p) => (
             <div key={p.id} className="hq-act" style={{ gridTemplateColumns: "1fr auto", cursor: "default" }}>
               <div><b>${p.amount} · {TIERS.find(tier => tier.id === p.tier)?.name ?? p.tier}</b><p>{new Date(p.created).toDateString()} · {p.reference}{p.note ? ` · ${p.note}` : ""}</p>
-                {p.method === "grey" && p.status === "pending" && <button className="hq-btn sm" onClick={() => openTransfer(p.id)}>Transfer details</button>}</div>
+                {p.method === "grey" && p.status === "pending" && <button className="hq-btn sm" onClick={() => openTransfer(p.id)}>Upload transfer receipt</button>}</div>
               <span className={"hq-chip" + (p.status === "confirmed" ? " mint" : p.status === "rejected" ? " coral" : "")}>{p.status === "confirmed" ? "Paid" : p.status}</span>
             </div>
           ))}
@@ -1225,7 +1228,7 @@ function PaymentsAdmin({ say, refresh }: { say: (m: string) => void; refresh: ()
   const open = rows.filter((r) => r.status === "pending");
   return (
     <div className="hq-payment-queue">
-      <div className="hq-note">Matched Grey deposits confirm automatically. For a manual confirmation, check the payer, amount and transaction reference in Grey against the customer’s receipt.</div>
+      <div className="hq-note">Card payments confirm automatically and appear below once paid. Earlier bank transfers: matched Grey deposits confirm automatically. For a manual confirmation, check the payer, amount and transaction reference in Grey against the customer’s receipt.</div>
       {deposits.length > 0 && <section className="hq-panel">
         <div className="hq-panel-head"><h2>Unmatched Grey deposits</h2></div>
         {deposits.map(d => <div className="hq-act hq-deposit" key={d.reference}><div><b>{d.currency} {d.amount} · {d.reference}</b>
@@ -1243,7 +1246,7 @@ function PaymentsAdmin({ say, refresh }: { say: (m: string) => void; refresh: ()
               <button className="hq-btn ghost sm" onClick={() => act(p, false)}>Not received</button>
             </div>
           </div>
-        )) : <div className="hq-empty"><Landmark /><p>No payments waiting.</p></div>}
+        )) : <div className="hq-empty"><CreditCard /><p>No payments waiting.</p></div>}
       </section>
       {rows.length > open.length && (
         <section className="hq-panel">

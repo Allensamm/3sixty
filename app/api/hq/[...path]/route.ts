@@ -5,8 +5,9 @@ import {
 } from "@/lib/hq/auth";
 import { activity, applicationReady, apply, ensureRoles, runAgent, runAll, TRIAL_TARGET } from "@/lib/hq/agent";
 import { aiEnabled, aiProfile, aiResume } from "@/lib/hq/ai";
+import { cardEnabled, startCheckout } from "@/lib/hq/bachs";
 import { saveTransferProof, unmatchedDeposits } from "@/lib/hq/grey";
-import { confirmPayment, myPayments, PaymentError, paymentQueue, rejectPayment, requestPayment } from "@/lib/hq/payments";
+import { confirmPayment, myPayments, PaymentError, paymentQueue, rejectPayment } from "@/lib/hq/payments";
 import { readable } from "@/lib/hq/cv-text";
 import { intake, IntakeError, safeName } from "@/lib/hq/cv-intake";
 import { benefits, cancelReview, claim, deliver, deliverNote, deliverStudio, requestPrep, type Kind, isReviewer, listReviews, queue, renderCv, REVIEW_HOURS, ReviewError, reviewFile, saveDraft, studio, submitReview, version } from "@/lib/hq/reviews";
@@ -116,7 +117,7 @@ async function GETroute(req: Request, path: string[], db: Database) {
       (SELECT COUNT(*) FROM hq_resumes WHERE user_id=${user.id}) AS resumes,
       (SELECT COUNT(*) FROM hq_reviews WHERE user_id=${user.id} AND status IN ('submitted','in_review')) AS reviews_open,
       (SELECT COUNT(*) FROM hq_reviews WHERE ${isReviewer(user)} AND status IN ('submitted','in_review')) AS queue,
-      (SELECT COUNT(*) FROM hq_payments WHERE ${isAdmin(user)} AND status='pending') AS payments_pending`;
+      (SELECT COUNT(*) FROM hq_payments WHERE ${isAdmin(user)} AND status='pending' AND method<>'bachs') AS payments_pending`;
     return json({
       user: {
         id: user.id, name: user.name, email: user.email, plan: user.plan, autopilot: user.autopilot,
@@ -130,7 +131,7 @@ async function GETroute(req: Request, path: string[], db: Database) {
       daily: trialState(user, now).paid ? trialState(user, now).limits.matchesPerDay : 10,
       counts: c,
       world: await discoveryStats(db),
-      features: { ai: aiEnabled(), mail: mailEnabled(), billing: true },
+      features: { ai: aiEnabled(), mail: mailEnabled(), billing: cardEnabled() },
       verify: { verified: user.email_verified > 0, needed: wantsElevation(user) },
     });
   }
@@ -552,7 +553,7 @@ async function POSTroute(req: Request, path: string[], db: Database) {
   }
   if (route === "billing/pay") {
     const v = await body(req);
-    return json(await requestPayment(db, user, str(v.tier, 20, 1)));
+    return json(await startCheckout(db, user, str(v.tier, 20, 1), url.origin));
   }
   if (route === "billing/proof") {
     const form = await req.formData().catch(() => null);

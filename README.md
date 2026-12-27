@@ -9,7 +9,7 @@
 - **Alerts**: keeps an activity feed, a notification bell and optional desktop notifications for new matches, strong matches, applications and CVs.
 - **Signals**: freelancers list the services they offer, and the agent watches public Hacker News and Mastodon posts for people asking for those services.
 
-**Trial**: 3 days with a delivery schedule of up to 100 roles: 15 on day one, then spread evenly to 100. If the user's niche is thin, the agent widens to good-but-not-perfect fits. **Paid plans** (Launch $50, Orbit $100 per 30 days) accept USD bank transfers. A matched Grey deposit activates the plan. Unmatched transfers appear in the admin Payments queue for reconciliation.
+**Trial**: 3 days with a delivery schedule of up to 100 roles: 15 on day one, then spread evenly to 100. If the user's niche is thin, the agent widens to good-but-not-perfect fits. **Paid plans** (Launch $50, Orbit $100 per 30 days) are paid by card through Bachs' hosted checkout and don't renew automatically.
 
 The job-seeker app is **/jobs** (old link: /app). The original freelance-leads desk lives at **/gigs** (old link: /desk). /gigs is restricted to emails in `ADMIN_EMAILS`, and its APIs, including the Go functions, require an admin session or `CRON_SECRET`.
 
@@ -29,7 +29,8 @@ The job-seeker app is **/jobs** (old link: /app). The original freelance-leads d
 | `lib/hq/agent.ts` | Matching, trial-paced delivery, autopilot, cron entry point |
 | `lib/hq/ai.ts` | Claude: CV reading, CV rewriting, cover letters |
 | `lib/hq/profile.ts`, `cv-text.ts` | Fallback parser and templates. PDF, DOCX and TXT extraction |
-| `lib/hq/signals.ts`, `payments.ts`, `mail.ts` | Service signals, Grey bank transfers, Resend |
+| `lib/hq/signals.ts`, `payments.ts`, `mail.ts` | Service signals, payment records, Resend |
+| `lib/hq/bachs.ts`, `app/api/bachs` | Card checkout, payment confirmation, webhook |
 | `db/postgres.ts` | Supabase connection (postgres.js) |
 | `db/postgres.sql`, `db/hq.sql` | Schema: the desk tables, then the SaaS tables (RLS enabled on every table) |
 
@@ -37,15 +38,23 @@ The job-seeker app is **/jobs** (old link: /app). The original freelance-leads d
 
 1. **Supabase**: create a project. Copy `.env.example` to `.env.local` and fill in `DATABASE_URL` (transaction pooler, port 6543) and `DIRECT_URL` (session pooler or direct, port 5432).
 2. `npm ci`, then `npm run db:migrate`, then `npm run dev`.
-3. Set the same variables in Vercel. At minimum you need `DATABASE_URL`, `CRON_SECRET` and `ADMIN_EMAILS`. Add `ANTHROPIC_API_KEY` for the AI writer, `RESEND_API_KEY` and `MAIL_FROM` for email applications, and `GREY_WEBHOOK_SECRET` for incoming payment notifications.
+3. Set the same variables in Vercel. At minimum you need `DATABASE_URL`, `CRON_SECRET` and `ADMIN_EMAILS`. Add `ANTHROPIC_API_KEY` for the AI writer, `RESEND_API_KEY` and `MAIL_FROM` for email applications, and `BACHS_SECRET_KEY` and `BACHS_WEBHOOK_SECRET` for card payments.
 4. **Turn off Vercel Authentication** for production, so the public landing page and sign-up are reachable. /gigs stays protected by the admin check. Optional: `REVIEWER_EMAILS` for CV reviewers who shouldn't see /gigs.
 5. Add the repository secret `THREESIXTY_CRON_SECRET` (same value as `CRON_SECRET`). The GitHub Action runs every 15 minutes, and Vercel Cron also runs a daily sweep from `vercel.json`.
 
 On a fresh database, the first CV upload triggers a scan of the boards (about 30 seconds), so the first matches arrive immediately.
 
-## Grey bank transfers
+## Card payments (Bachs)
 
-Run `npm run db:migrate` before deploying the bank checkout. Set `GREY_WEBHOOK_SECRET` in Vercel to the secret saved for the webhook in Grey Business. Subscribe to `transaction.received`. The endpoint is `https://3sixty-seven.vercel.app/api/grey`. The existing homepage webhook URL also accepts signed deliveries. Ordinary homepage visits open the landing page.
+1. In the Bachs Developer Portal, create a secret key with `payments:read` and `payments:write`. Set it as `BACHS_SECRET_KEY`.
+2. Under Webhooks, add `https://<your-domain>/api/bachs` with `checkout.completed` and `collection.succeeded`. Set its signing secret as `BACHS_WEBHOOK_SECRET`.
+3. Test on a Vercel preview with `sk_sandbox_` credentials. Bachs refuses `localhost` return addresses, and the live site ignores sandbox keys.
+
+The customer pays on Bachs' page, limited to cards. The return visit and the webhook both fetch the checkout from Bachs, check its amount and status, and activate the plan once. No database migration is needed.
+
+## Earlier Grey bank transfers
+
+New customers no longer see bank details. This stays in place for transfers already sent. Set `GREY_WEBHOOK_SECRET` in Vercel to the secret saved for the webhook in Grey Business. Subscribe to `transaction.received`. The endpoint is `https://3sixty-seven.vercel.app/api/grey`. The existing homepage webhook URL also accepts signed deliveries. Ordinary homepage visits open the landing page.
 
 3sixty verifies Grey’s signature over the raw body and checks the completed USD deposit against the order amount. If Grey includes the checkout reference, a matching pending order activates automatically. Transfers without a matching checkout reference go to the admin payment queue.
 

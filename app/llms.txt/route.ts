@@ -20,7 +20,7 @@ Key facts:
 - CV reviews are done by real people, built only from the candidate's real experience. Nothing is invented.
 - Free trial: 3 days on the Launch plan, no card, up to 100 matched roles and one expert CV review.
 - Plans (USD, per 30 days): ${TIERS.map((t) => `${t.name} $${t.price} (${t.tagline.toLowerCase()})`).join("; ")}. Orbit has no trial.
-- Paid plans accept USD bank transfers. Customers can copy the account details and upload a payment screenshot in Plan & billing.
+- Paid plans are bought by card on a secure hosted checkout in Plan & billing. They last 30 days and do not renew automatically.
 - Free tool, no account needed: ATS CV checker at ${abs(CHECKER)}
 
 ## Free tools

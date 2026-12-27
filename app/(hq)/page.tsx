@@ -68,7 +68,7 @@ const FAQ: [string, string][] = [
   ["When will I see results?", "Your first scan starts after you upload your CV. Expert reviews take up to 48 hours on Launch or 12 hours on Orbit. Interviews depend on your field and how many roles you act on. Most people need a few weeks of steady applications. We won’t promise you a job in a week; we’ll make sure you never miss the right openings."],
   ["What if my field is niche?", "During the trial 3sixty widens to good-but-not-perfect fits, and you can add target titles, locations and skills at any time. Every role is re-scored the moment you do."],
   ["Is there a free trial?", "Yes, on Launch: 3 days free with no card, ongoing job matching and one expert CV review. Orbit starts the day you pay, with everything included from day one."],
-  ["How do I pay?", "Choose your plan, copy the US bank details and send a USD transfer with your payment reference. You can upload a screenshot from Plan & billing. Plans run for 30 days, and we remind you before yours ends. Renew whenever you like, and new days are added to the end."],
+  ["How do I pay?", "By card. Choose your plan and pay on a secure checkout page run by Bachs. Your plan starts as soon as the payment is confirmed. Plans run for 30 days and don’t renew automatically: we remind you before yours ends, and you renew whenever you like."],
   ["Is my CV safe?", "Your file is checked for hidden scripts and macros on your own device before it’s uploaded, and again on our side. It’s only shared with an employer when you, or your autopilot rules, choose to apply. You can replace it any time."],
 ];
 
@@ -216,7 +216,7 @@ export default async function Landing() {
             <div data-reveal>
               <span className="hq-kicker">Pricing</span>
               <h2 className="hq-h2">Choose your plan</h2>
-              <p className="hq-sub">Launch includes a three-day trial. Orbit starts when your payment is confirmed. Both plans run for 30 days and renew by bank transfer.</p>
+              <p className="hq-sub">Launch includes a three-day trial. Orbit starts when your payment is confirmed. Both plans run for 30 days. Pay by card and renew when you choose.</p>
             </div>
             <div className="hq-pricing" data-stagger>
               {TIERS.map((t) => (
