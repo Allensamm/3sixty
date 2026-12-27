@@ -37,7 +37,7 @@ export const TIERS: Tier[] = [
   {
     id: "hunter",
     name: "Launch",
-    price: 50,
+    price: 20,
     tagline: "3sixty, scanning the market for you",
     matchesPerDay: 20,
     autopilotPerDay: 5,
@@ -58,7 +58,7 @@ export const TIERS: Tier[] = [
   {
     id: "headhunter",
     name: "Orbit",
-    price: 100,
+    price: 50,
     tagline: "3sixty in your corner, every month",
     featured: true,
     matchesPerDay: 1000,

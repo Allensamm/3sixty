@@ -232,7 +232,7 @@ export default async function Landing() {
                   ) : (
                     <Link href={signedIn ? `/jobs?view=billing&plan=${t.id}` : "/signup?next=" + encodeURIComponent(`/jobs?view=billing&plan=${t.id}`)} className={"hq-btn" + (t.featured ? " go" : "")}>Get {t.name}</Link>
                   )}
-                  <small className="hq-plan-note">{t.id === "hunter" ? "3 days free, no card. Then $50 / month." : "Starts today. No free trial."}</small>
+                  <small className="hq-plan-note">{t.id === "hunter" ? `3 days free, no card. Then $${t.price} / month.` : "Starts today. No free trial."}</small>
                 </div>
               ))}
             </div>
